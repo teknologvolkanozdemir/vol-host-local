@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+import gi
+import subprocess
+import os
+import webbrowser
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, GLib
+
+
+class VolHostLocalWindow(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="VolHostLocal Sunucu ve Uygulama Yöneticisi")
+        self.set_default_size(680, 520)
+        self.set_border_width(16)
+        self.get_accessible().set_name("VolHostLocal Sunucu ve Uygulama Yöneticisi")
+
+        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.add(main_box)
+
+        header_label = Gtk.Label()
+        header_label.set_markup("<b>VolHostLocal Yerel Sunucu Kontrol Paneli</b>")
+        header_label.set_xalign(0)
+        main_box.pack_start(header_label, False, False, 0)
+
+        service_frame = Gtk.Frame(label="Sistem Servisleri")
+        main_box.pack_start(service_frame, False, False, 0)
+
+        service_grid = Gtk.Grid(column_spacing=12, row_spacing=10)
+        service_grid.set_border_width(12)
+        service_frame.add(service_grid)
+
+        self.services = {
+            "apache2": "Apache Web Sunucusu",
+            "mariadb": "MariaDB Veritabanı Sunucusu",
+        }
+        self.status_labels = {}
+
+        row = 0
+        for svc_key, svc_title in self.services.items():
+            lbl_name = Gtk.Label(label=svc_title)
+            lbl_name.set_xalign(0)
+            service_grid.attach(lbl_name, 0, row, 1, 1)
+
+            lbl_status = Gtk.Label(label="Durum kontrol ediliyor...")
+            lbl_status.set_xalign(0)
+            lbl_status.get_accessible().set_name(f"{svc_title} durumu")
+            self.status_labels[svc_key] = lbl_status
+            service_grid.attach(lbl_status, 1, row, 1, 1)
+
+            btn_start = Gtk.Button(label="Başlat")
+            btn_start.get_accessible().set_name(f"{svc_title} Başlat")
+            btn_start.connect("clicked", self.on_service_action, svc_key, "start")
+            service_grid.attach(btn_start, 2, row, 1, 1)
+
+            btn_restart = Gtk.Button(label="Yeniden Başlat")
+            btn_restart.get_accessible().set_name(f"{svc_title} Yeniden Başlat")
+            btn_restart.connect("clicked", self.on_service_action, svc_key, "restart")
+            service_grid.attach(btn_restart, 3, row, 1, 1)
+
+            btn_stop = Gtk.Button(label="Durdur")
+            btn_stop.get_accessible().set_name(f"{svc_title} Durdur")
+            btn_stop.connect("clicked", self.on_service_action, svc_key, "stop")
+            service_grid.attach(btn_stop, 4, row, 1, 1)
+
+            row += 1
+
+        quick_frame = Gtk.Frame(label="Hızlı Erişim")
+        main_box.pack_start(quick_frame, False, False, 0)
+
+        quick_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        quick_box.set_border_width(12)
+        quick_frame.add(quick_box)
+
+        btn_panel = Gtk.Button(label="Web Kontrol Panelini Aç (Softaculous / Uygulama Kurucu)")
+        btn_panel.get_accessible().set_name("Web Kontrol Panelini Tarayıcıda Aç")
+        btn_panel.connect("clicked", lambda w: webbrowser.open("http://volhostlocal.local"))
+        quick_box.pack_start(btn_panel, True, True, 0)
+
+        btn_pma = Gtk.Button(label="phpMyAdmin Aç")
+        btn_pma.get_accessible().set_name("phpMyAdmin Veritabanı Yöneticisini Aç")
+        btn_pma.connect("clicked", lambda w: webbrowser.open("http://localhost/phpmyadmin"))
+        quick_box.pack_start(btn_pma, True, True, 0)
+
+        vhost_frame = Gtk.Frame(label="Yeni Yerel Alan Adı Oluştur (.local)")
+        main_box.pack_start(vhost_frame, False, False, 0)
+
+        vhost_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        vhost_box.set_border_width(12)
+        vhost_frame.add(vhost_box)
+
+        self.entry_domain = Gtk.Entry()
+        self.entry_domain.set_placeholder_text("Örnek: projeadi.local")
+        self.entry_domain.get_accessible().set_name("Yeni yerel alan adı giriş alanı")
+        vhost_box.pack_start(self.entry_domain, True, True, 0)
+
+        btn_create_vhost = Gtk.Button(label="Alan Adı Oluştur")
+        btn_create_vhost.get_accessible().set_name("Yeni yerel alan adı oluştur")
+        btn_create_vhost.connect("clicked", self.on_create_vhost)
+        vhost_box.pack_start(btn_create_vhost, False, False, 0)
+
+        self.log_label = Gtk.Label(label="Sistem hazır.")
+        self.log_label.set_xalign(0)
+        self.log_label.get_accessible().set_name("İşlem sonuç bildirimi")
+        main_box.pack_end(self.log_label, False, False, 0)
+
+        self.refresh_statuses()
+        GLib.timeout_add_seconds(5, self.refresh_statuses)
+
+    def refresh_statuses(self):
+        for svc_key, lbl in self.status_labels.items():
+            res = subprocess.run(["systemctl", "is-active", svc_key], capture_output=True, text=True)
+            state = res.stdout.strip()
+            if state == "active":
+                lbl.set_markup("<span foreground='#1b7f37'><b>Çalışıyor</b></span>")
+            else:
+                lbl.set_markup("<span foreground='#b3261e'><b>Durduruldu</b></span>")
+        return True
+
+    def on_service_action(self, widget, service_name, action):
+        cmd = ["pkexec", "systemctl", action, service_name]
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        if res.returncode == 0:
+            self.log_label.set_text(f"{service_name} servisi için '{action}' işlemi tamamlandı.")
+        else:
+            self.log_label.set_text(f"İşlem başarısız: {res.stderr.strip()}")
+        self.refresh_statuses()
+
+    def on_create_vhost(self, widget):
+        domain = self.entry_domain.get_text().strip().lower()
+        if not domain:
+            self.log_label.set_text("Lütfen geçerli bir alan adı giriniz.")
+            return
+        script_path = "/usr/share/volhostlocal/scripts/vhost-manager.sh"
+        if not os.path.exists(script_path):
+            script_path = os.path.abspath("scripts/vhost-manager.sh")
+        res = subprocess.run(["pkexec", script_path, "create", domain], capture_output=True, text=True)
+        if res.returncode == 0:
+            self.log_label.set_text(res.stdout.strip())
+            self.entry_domain.set_text("")
+        else:
+            self.log_label.set_text(f"Hata: {res.stderr.strip() or res.stdout.strip()}")
+
+
+if __name__ == "__main__":
+    win = VolHostLocalWindow()
+    win.connect("destroy", Gtk.main_quit)
+    win.show_all()
+    Gtk.main()
