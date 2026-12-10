@@ -1,65 +1,42 @@
 <?php
 $message = '';
-$status_type = '';
-
-function check_service($service) {
-    $out = trim((string)shell_exec("systemctl is-active " . escapeshellarg($service)));
-    return $out === 'active';
-}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
-    if ($action === 'create_vhost') {
-        $domain = preg_replace('/[^a-z0-9\.\-]/', '', strtolower(trim($_POST['domain'] ?? '')));
-        if ($domain !== '') {
-            $cmd = "sudo /usr/share/volhostlocal/scripts/vhost-manager.sh create " . escapeshellarg($domain) . " 2>&1";
-            $output = shell_exec($cmd);
-            $message = htmlspecialchars((string)$output);
-            $status_type = 'info';
-        } else {
-            $message = 'Geçerli bir alan adı giriniz.';
-            $status_type = 'error';
+    if ($action === 'create_domain') {
+        $domain = trim($_POST['domain'] ?? '');
+        $domain = preg_replace('/[^a-zA-Z0-9\.-]/', '', $domain);
+        if (!empty($domain)) {
+            if (!str_ends_with($domain, '.local')) {
+                $domain .= '.local';
+            }
+            $output = shell_exec("sudo /usr/share/volhostlocal/scripts/vhost-manager.sh create " . escapeshellarg($domain) . " 2>&1");
+            $message = htmlspecialchars($output ?: "Yerel alan adı oluşturuldu: http://$domain");
         }
-    } elseif ($action === 'install_wp') {
-        $domain = preg_replace('/[^a-z0-9\.\-]/', '', strtolower(trim($_POST['wp_domain'] ?? '')));
-        $db_name = preg_replace('/[^a-z0-9_]/', '', strtolower(trim($_POST['db_name'] ?? '')));
-        $db_user = preg_replace('/[^a-z0-9_]/', '', strtolower(trim($_POST['db_user'] ?? '')));
-        $db_pass = trim($_POST['db_pass'] ?? '');
-        $site_title = trim($_POST['site_title'] ?? 'Yeni Web Sitesi');
-        $admin_user = preg_replace('/[^a-z0-9_]/', '', strtolower(trim($_POST['admin_user'] ?? 'admin')));
-        $admin_pass = trim($_POST['admin_pass'] ?? '');
-        $admin_email = filter_var(trim($_POST['admin_email'] ?? ''), FILTER_VALIDATE_EMAIL);
-
-        if ($domain && $db_name && $db_user && $db_pass && $admin_user && $admin_pass && $admin_email) {
-            shell_exec("sudo /usr/share/volhostlocal/scripts/vhost-manager.sh create " . escapeshellarg($domain) . " 2>&1");
-            $cmd = sprintf(
-                "sudo /usr/share/volhostlocal/scripts/wp-installer.sh %s %s %s %s %s %s %s %s 2>&1",
-                escapeshellarg($domain),
-                escapeshellarg($db_name),
-                escapeshellarg($db_user),
-                escapeshellarg($db_pass),
-                escapeshellarg($site_title),
-                escapeshellarg($admin_user),
-                escapeshellarg($admin_pass),
-                escapeshellarg($admin_email)
-            );
-            $output = shell_exec($cmd);
-            $message = htmlspecialchars((string)$output);
-            $status_type = 'info';
-        } else {
-            $message = 'Lütfen tüm zorunlu alanları eksiksiz ve geçerli biçimde doldurunuz.';
-            $status_type = 'error';
+    } elseif ($action === 'delete_domain') {
+        $domain = trim($_POST['domain'] ?? '');
+        $domain = preg_replace('/[^a-zA-Z0-9\.-]/', '', $domain);
+        if (!empty($domain) && $domain !== 'volhostlocal.local') {
+            $output = shell_exec("sudo /usr/share/volhostlocal/scripts/vhost-manager.sh delete " . escapeshellarg($domain) . " 2>&1");
+            $message = htmlspecialchars($output ?: "Yerel alan adı silindi: $domain");
         }
     }
 }
 
-$apache_ok = check_service('apache2');
-$mariadb_ok = check_service('mariadb');
+$apacheActive = trim((string)shell_exec("/usr/bin/systemctl is-active apache2 2>/dev/null || /bin/systemctl is-active apache2 2>/dev/null")) === 'active' || !empty(trim((string)shell_exec("pgrep -x apache2 2>/dev/null")));
+$mariadbActive = trim((string)shell_exec("/usr/bin/systemctl is-active mariadb 2>/dev/null || /bin/systemctl is-active mariadb 2>/dev/null")) === 'active' || !empty(trim((string)shell_exec("pgrep -x mariadbd 2>/dev/null || pgrep -x mysqld 2>/dev/null")));
+
+$apacheStatus = $apacheActive ? 'Aktif' : 'Durduruldu';
+$mariadbStatus = $mariadbActive ? 'Aktif' : 'Durduruldu';
+$phpVersion = phpversion();
+
 $sites = [];
-if (is_dir('/var/www')) {
-    foreach (scandir('/var/www') as $item) {
-        if ($item !== '.' && $item !== '..' && $item !== 'html' && $item !== 'volhostlocal' && is_dir('/var/www/' . $item)) {
-            $sites[] = $item;
+$availableConfs = glob('/etc/apache2/sites-available/*.local.conf');
+if ($availableConfs) {
+    foreach ($availableConfs as $conf) {
+        $siteName = basename($conf, '.conf');
+        if ($siteName !== 'volhostlocal.local') {
+            $sites[] = $siteName;
         }
     }
 }
@@ -71,124 +48,87 @@ if (is_dir('/var/www')) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>VolHostLocal Kontrol Paneli</title>
     <style>
-        body { font-family: system-ui, -apple-system, sans-serif; background: #f4f6f9; color: #1a1d20; margin: 0; padding: 24px; line-height: 1.5; }
-        .container { max-width: 960px; margin: 0 auto; }
-        header { background: #0f2942; color: #ffffff; padding: 20px 24px; border-radius: 8px; margin-bottom: 24px; }
+        body { font-family: system-ui, -apple-system, sans-serif; background-color: #f4f6f9; color: #1e293b; margin: 0; padding: 24px; line-height: 1.5; }
+        .container { max-width: 900px; margin: 0 auto; }
+        header { background: #0f172a; color: #ffffff; padding: 20px 24px; border-radius: 8px; margin-bottom: 20px; }
         header h1 { margin: 0; font-size: 1.5rem; }
-        header p { margin: 4px 0 0; font-size: 0.95rem; opacity: 0.9; }
-        .card { background: #ffffff; border: 1px solid #d0d7de; border-radius: 8px; padding: 20px; margin-bottom: 20px; }
-        .card h2 { margin-top: 0; font-size: 1.2rem; border-bottom: 1px solid #eaeef2; padding-bottom: 10px; }
-        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
-        .badge-ok { color: #116329; background: #dafbe1; padding: 3px 10px; border-radius: 12px; font-weight: 600; font-size: 0.85rem; }
-        .badge-err { color: #82071e; background: #ffebe9; padding: 3px 10px; border-radius: 12px; font-weight: 600; font-size: 0.85rem; }
+        header p { margin: 4px 0 0; color: #cbd5e1; font-size: 0.95rem; }
+        nav { display: flex; gap: 10px; margin-bottom: 20px; }
+        nav a { background: #ffffff; color: #0f172a; text-decoration: none; padding: 10px 16px; border-radius: 6px; border: 1px solid #cbd5e1; font-weight: 600; }
+        nav a:hover { background: #e2e8f0; }
+        .card { background: #ffffff; border-radius: 8px; padding: 20px 24px; margin-bottom: 20px; border: 1px solid #e2e8f0; }
+        .card h2 { margin-top: 0; font-size: 1.2rem; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px; }
+        .status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+        .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 0.85rem; font-weight: 600; }
+        .badge-active { background: #dcfce7; color: #166534; }
+        .badge-inactive { background: #fee2e2; color: #991b1b; }
         .form-group { margin-bottom: 14px; }
-        label { display: block; font-weight: 600; margin-bottom: 4px; }
-        input[type="text"], input[type="password"], input[type="email"] { width: 100%; box-sizing: border-box; padding: 9px 12px; border: 1px solid #8c959f; border-radius: 6px; font-size: 1rem; }
-        button { background: #0969da; color: #ffffff; border: none; padding: 10px 18px; border-radius: 6px; font-size: 1rem; font-weight: 600; cursor: pointer; }
-        button:hover { background: #0550ae; }
-        .alert { padding: 14px 18px; border-radius: 6px; margin-bottom: 20px; font-weight: 500; }
-        .alert-info { background: #ddf4ff; border: 1px solid #54aeff; color: #0550ae; }
-        .alert-error { background: #ffebe9; border: 1px solid #ff8182; color: #82071e; }
-        .btn-link { display: inline-block; background: #24292f; color: #ffffff; text-decoration: none; padding: 9px 16px; border-radius: 6px; font-weight: 600; }
-        table { width: 100%; border-collapse: collapse; }
-        th, td { text-align: left; padding: 10px; border-bottom: 1px solid #d0d7de; }
+        label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.9rem; }
+        input[type="text"] { width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.95rem; box-sizing: border-box; }
+        .btn { background: #0284c7; color: #ffffff; border: none; padding: 10px 18px; border-radius: 6px; font-size: 0.95rem; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-block; }
+        .btn:hover { background: #0369a1; }
+        .btn-dark { background: #334155; }
+        .btn-dark:hover { background: #1e293b; }
+        .btn-danger { background: #dc2626; padding: 6px 12px; font-size: 0.85rem; }
+        .btn-danger:hover { background: #b91c1c; }
+        .alert { padding: 14px 18px; border-radius: 6px; margin-bottom: 20px; font-weight: 500; background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { text-align: left; padding: 10px; border-bottom: 1px solid #e2e8f0; }
+        .actions { display: flex; gap: 10px; align-items: center; }
     </style>
 </head>
 <body>
 <div class="container">
     <header>
         <h1>VolHostLocal Yönetim Merkezi</h1>
-        <p>Yerel Web Sunucusu ve Otomatik Uygulama Kurulum Sistemi</p>
+        <p>Yerel Web Sunucusu ve Alan Adı Yönetim Paneli</p>
     </header>
 
-    <?php if ($message !== ''): ?>
-        <div role="alert" aria-live="polite" class="alert <?php echo $status_type === 'error' ? 'alert-error' : 'alert-info'; ?>">
-            <?php echo $message; ?>
-        </div>
+    <nav aria-label="Ana Menü">
+        <a href="#siteler">Siteler</a>
+        <a href="#site-ekle">Site Ekle</a>
+        <a href="http://localhost/phpmyadmin" target="_blank" rel="noopener">phpMyAdmin Aç</a>
+    </nav>
+
+    <?php if ($message): ?>
+        <div class="alert" role="status" aria-live="polite"><?php echo $message; ?></div>
     <?php endif; ?>
 
-    <section class="card" aria-labelledby="status-heading">
-        <h2 id="status-heading">Sunucu Durumu ve Veritabanı Erişimi</h2>
-        <div class="grid">
+    <section class="card" aria-labelledby="servis-baslik">
+        <h2 id="servis-baslik">Sunucu Durumu ve Veritabanı Erişimi</h2>
+        <div class="status-grid">
             <div>
                 <strong>Apache Web Sunucusu:</strong><br>
-                <span class="<?php echo $apache_ok ? 'badge-ok' : 'badge-err'; ?>">
-                    <?php echo $apache_ok ? 'Aktif' : 'Kapalı'; ?>
-                </span>
+                <span class="badge <?php echo $apacheStatus === 'Aktif' ? 'badge-active' : 'badge-inactive'; ?>"><?php echo $apacheStatus; ?></span>
             </div>
             <div>
                 <strong>MariaDB Veritabanı:</strong><br>
-                <span class="<?php echo $mariadb_ok ? 'badge-ok' : 'badge-err'; ?>">
-                    <?php echo $mariadb_ok ? 'Aktif' : 'Kapalı'; ?>
-                </span>
+                <span class="badge <?php echo $mariadbStatus === 'Aktif' ? 'badge-active' : 'badge-inactive'; ?>"><?php echo $mariadbStatus; ?></span>
             </div>
             <div>
                 <strong>PHP Sürümü:</strong><br>
-                <span><?php echo htmlspecialchars(PHP_VERSION); ?></span>
-            </div>
-            <div>
-                <strong>Veritabanı Yönetimi:</strong><br>
-                <a class="btn-link" href="http://localhost/phpmyadmin" target="_blank" rel="noopener" aria-label="phpMyAdmin veritabanı yönetim arayüzünü yeni sekmede aç">phpMyAdmin Aç</a>
+                <span><?php echo htmlspecialchars($phpVersion); ?></span>
             </div>
         </div>
+        <p style="margin-top: 14px; margin-bottom: 0;">
+            <a href="http://localhost/phpmyadmin" target="_blank" rel="noopener" class="btn btn-dark">phpMyAdmin Aç (Kullanıcı: root / Parola: root)</a>
+        </p>
     </section>
 
-    <section class="card" aria-labelledby="vhost-heading">
-        <h2 id="vhost-heading">Yeni Yerel Alan Adı Oluştur</h2>
-        <form method="post">
-            <input type="hidden" name="action" value="create_vhost">
+    <section class="card" id="site-ekle" aria-labelledby="alan-adi-baslik">
+        <h2 id="alan-adi-baslik">Site Ekle (Yeni Yerel Alan Adı Oluştur)</h2>
+        <form method="POST">
+            <input type="hidden" name="action" value="create_domain">
             <div class="form-group">
                 <label for="domain">Alan Adı (Örnek: kurumsal.local)</label>
-                <input type="text" id="domain" name="domain" required placeholder="projeadi.local">
+                <input type="text" id="domain" name="domain" placeholder="projeadi.local" required>
             </div>
-            <button type="submit">Alan Adını Oluştur</button>
+            <button type="submit" class="btn">Siteyi Oluştur</button>
         </form>
     </section>
 
-    <section class="card" aria-labelledby="wp-heading">
-        <h2 id="wp-heading">Tek Tıkla WordPress Kurulumu</h2>
-        <form method="post">
-            <input type="hidden" name="action" value="install_wp">
-            <div class="grid">
-                <div class="form-group">
-                    <label for="wp_domain">Kurulum Alan Adı</label>
-                    <input type="text" id="wp_domain" name="wp_domain" required placeholder="wordpress.local">
-                </div>
-                <div class="form-group">
-                    <label for="site_title">Site Başlığı</label>
-                    <input type="text" id="site_title" name="site_title" required value="Kurumsal Web Sitesi">
-                </div>
-                <div class="form-group">
-                    <label for="db_name">Veritabanı Adı</label>
-                    <input type="text" id="db_name" name="db_name" required placeholder="wp_yerel">
-                </div>
-                <div class="form-group">
-                    <label for="db_user">Veritabanı Kullanıcısı</label>
-                    <input type="text" id="db_user" name="db_user" required placeholder="wp_kullanici">
-                </div>
-                <div class="form-group">
-                    <label for="db_pass">Veritabanı Parolası</label>
-                    <input type="password" id="db_pass" name="db_pass" required>
-                </div>
-                <div class="form-group">
-                    <label for="admin_user">Yönetici Kullanıcı Adı</label>
-                    <input type="text" id="admin_user" name="admin_user" required value="admin">
-                </div>
-                <div class="form-group">
-                    <label for="admin_pass">Yönetici Parolası</label>
-                    <input type="password" id="admin_pass" name="admin_pass" required>
-                </div>
-                <div class="form-group">
-                    <label for="admin_email">Yönetici E-Posta Adresi</label>
-                    <input type="email" id="admin_email" name="admin_email" required placeholder="yonetici@volhostlocal.local">
-                </div>
-            </div>
-            <button type="submit">WordPress Kurulumunu Başlat</button>
-        </form>
-    </section>
-
-    <section class="card" aria-labelledby="sites-heading">
-        <h2 id="sites-heading">Kayıtlı Yerel Web Siteleri</h2>
+    <section class="card" id="siteler" aria-labelledby="siteler-baslik">
+        <h2 id="siteler-baslik">Kayıtlı Siteler ve Site Silme Yönetimi</h2>
         <?php if (empty($sites)): ?>
             <p>Henüz oluşturulmuş yerel web sitesi bulunmamaktadır.</p>
         <?php else: ?>
@@ -196,16 +136,23 @@ if (is_dir('/var/www')) {
                 <thead>
                     <tr>
                         <th>Alan Adı</th>
-                        <th>Dizin Yolu</th>
-                        <th>Erişim Bağlantısı</th>
+                        <th>Kök Dizin</th>
+                        <th>İşlemler</th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php foreach ($sites as $site): ?>
                         <tr>
-                            <td><?php echo htmlspecialchars($site); ?></td>
+                            <td><strong><?php echo htmlspecialchars($site); ?></strong></td>
                             <td><code>/var/www/<?php echo htmlspecialchars($site); ?></code></td>
-                            <td><a href="http://<?php echo htmlspecialchars($site); ?>" target="_blank" rel="noopener">Siteyi Aç</a></td>
+                            <td class="actions">
+                                <a href="http://<?php echo htmlspecialchars($site); ?>" target="_blank" rel="noopener">Siteyi Aç</a>
+                                <form method="POST" style="margin: 0;" onsubmit="return confirm('<?php echo htmlspecialchars($site); ?> sitesini ve /var/www/<?php echo htmlspecialchars($site); ?> klasöründeki tüm dosyaları kalıcı olarak silmek istediğinize emin misiniz?');">
+                                    <input type="hidden" name="action" value="delete_domain">
+                                    <input type="hidden" name="domain" value="<?php echo htmlspecialchars($site); ?>">
+                                    <button type="submit" class="btn btn-danger">Siteyi Sil</button>
+                                </form>
+                            </td>
                         </tr>
                     <?php endforeach; ?>
                 </tbody>

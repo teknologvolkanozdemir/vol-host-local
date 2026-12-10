@@ -12,8 +12,7 @@ cp bin/volhostlocal "$PKG_DIR/usr/bin/volhostlocal"
 chmod 755 "$PKG_DIR/usr/bin/volhostlocal"
 
 cp scripts/vhost-manager.sh "$PKG_DIR/usr/share/volhostlocal/scripts/"
-cp scripts/wp-installer.sh "$PKG_DIR/usr/share/volhostlocal/scripts/"
-chmod 755 "$PKG_DIR/usr/share/volhostlocal/scripts/"*.sh
+chmod 755 "$PKG_DIR/usr/share/volhostlocal/scripts/vhost-manager.sh"
 
 cp -r web/* "$PKG_DIR/usr/share/volhostlocal/web/"
 
@@ -22,7 +21,7 @@ cat << 'DESKTOP' > "$PKG_DIR/usr/share/applications/volhostlocal.desktop"
 Version=1.0
 Type=Application
 Name=VolHostLocal
-Comment=Yerel Web Sunucusu ve Otomatik Uygulama Kurulum Yöneticisi
+Comment=Yerel Web Sunucusu ve Alan Adı Yöneticisi
 Exec=/usr/bin/volhostlocal
 Icon=network-server
 Terminal=false
@@ -35,19 +34,32 @@ Version: 1.0.0
 Section: web
 Priority: optional
 Architecture: all
-Depends: python3, python3-gi, gir1.2-gtk-3.0, apache2, mariadb-server, php, libapache2-mod-php, php-mysql, php-curl, php-gd, php-mbstring, php-xml, php-zip, phpmyadmin, wget, curl, ed, pkexec
+Depends: python3, python3-gi, gir1.2-gtk-3.0, apache2, mariadb-server, php, libapache2-mod-php, php-mysql, php-curl, php-gd, php-mbstring, php-xml, php-zip, phpmyadmin, acl, pkexec
 Maintainer: Volkan Ozdemir <info@volkan-ozdemir.com.tr>
-Description: Raspberry Pi OS ve Debian tabanli sistemler icin yerel web sunucusu yonetim paneli ve tek tikla uygulama kurucusu.
+Description: Raspberry Pi OS ve Debian tabanli sistemler icin yerel web sunucusu ve alan adi yonetim paneli.
 CONTROL
 
 cat << 'POSTINST' > "$PKG_DIR/DEBIAN/postinst"
 #!/bin/bash
 set -e
 
-mkdir -p /var/www/volhostlocal
+mkdir -p /var/www/html /var/www/volhostlocal
+mkdir -p /etc/apache2/conf-available /etc/apache2/conf-enabled /etc/apache2/sites-available /etc/apache2/sites-enabled
 cp -r /usr/share/volhostlocal/web/* /var/www/volhostlocal/
-chown -R www-data:www-data /var/www/volhostlocal
-chmod -R 755 /var/www/volhostlocal
+
+chown -R www-data:www-data /var/www
+chmod -R 2775 /var/www
+setfacl -R -m u::rwx,g::rwx,o::rwx /var/www >/dev/null 2>&1 || true
+setfacl -R -d -m u::rwx,g::rwx,o::rwx /var/www >/dev/null 2>&1 || true
+
+cat << 'DEFAULTVHOST' > /etc/apache2/sites-available/000-default.conf
+<VirtualHost *:80>
+    ServerAdmin webmaster@localhost
+    DocumentRoot /var/www/html
+    ErrorLog ${APACHE_LOG_DIR}/error.log
+    CustomLog ${APACHE_LOG_DIR}/access.log combined
+</VirtualHost>
+DEFAULTVHOST
 
 cat << 'VHOST' > /etc/apache2/sites-available/volhostlocal.local.conf
 <VirtualHost *:80>
@@ -63,21 +75,44 @@ cat << 'VHOST' > /etc/apache2/sites-available/volhostlocal.local.conf
 </VirtualHost>
 VHOST
 
+cat << 'PMACONF' > /etc/apache2/conf-available/phpmyadmin.conf
+Alias /phpmyadmin /usr/share/phpmyadmin
+
+<Directory /usr/share/phpmyadmin>
+    Options SymLinksIfOwnerMatch
+    DirectoryIndex index.php
+    Require all granted
+
+    <IfModule mod_php.c>
+        php_admin_value upload_max_filesize 128M
+        php_admin_value post_max_size 128M
+        php_admin_value max_execution_time 300
+    </IfModule>
+</Directory>
+
+<Directory /usr/share/phpmyadmin/templates>
+    Require all denied
+</Directory>
+<Directory /usr/share/phpmyadmin/libraries>
+    Require all denied
+</Directory>
+PMACONF
+
+ln -sf /etc/apache2/conf-available/phpmyadmin.conf /etc/apache2/conf-enabled/phpmyadmin.conf
+ln -sf /etc/apache2/sites-available/000-default.conf /etc/apache2/sites-enabled/000-default.conf
+ln -sf /etc/apache2/sites-available/volhostlocal.local.conf /etc/apache2/sites-enabled/volhostlocal.local.conf
+
 if ! grep -q "127.0.0.1 volhostlocal.local" /etc/hosts; then
     echo "127.0.0.1 volhostlocal.local" >> /etc/hosts
 fi
 
 cat << 'SUDOERS' > /etc/sudoers.d/volhostlocal
-www-data ALL=(root) NOPASSWD: /usr/share/volhostlocal/scripts/vhost-manager.sh, /usr/share/volhostlocal/scripts/wp-installer.sh
+www-data ALL=(root) NOPASSWD: /usr/share/volhostlocal/scripts/vhost-manager.sh
 SUDOERS
 chmod 440 /etc/sudoers.d/volhostlocal
 
-if [ -f /etc/phpmyadmin/apache.conf ] && [ ! -e /etc/apache2/conf-available/phpmyadmin.conf ]; then
-    ln -s /etc/phpmyadmin/apache.conf /etc/apache2/conf-available/phpmyadmin.conf
-fi
-a2enconf phpmyadmin >/dev/null 2>&1 || true
 a2enmod rewrite >/dev/null 2>&1 || true
-a2ensite volhostlocal.local.conf >/dev/null 2>&1 || true
+systemctl unmask apache2 mariadb >/dev/null 2>&1 || true
 systemctl enable apache2 mariadb >/dev/null 2>&1 || true
 systemctl restart apache2 mariadb >/dev/null 2>&1 || true
 
@@ -91,8 +126,9 @@ cat << 'PRERM' > "$PKG_DIR/DEBIAN/prerm"
 #!/bin/bash
 set -e
 
-a2dissite volhostlocal.local.conf >/dev/null 2>&1 || true
+rm -f /etc/apache2/sites-enabled/volhostlocal.local.conf
 rm -f /etc/apache2/sites-available/volhostlocal.local.conf
+rm -f /etc/apache2/conf-enabled/phpmyadmin.conf
 rm -f /etc/sudoers.d/volhostlocal
 sed -i "/127.0.0.1 volhostlocal.local/d" /etc/hosts
 systemctl reload apache2 >/dev/null 2>&1 || true
