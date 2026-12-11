@@ -36,7 +36,7 @@ DESKTOP
 
 cat << 'CONTROL' > "$PKG_DIR/DEBIAN/control"
 Package: volhostlocal
-Version: 1.0.1
+Version: 1.0.2
 Section: web
 Priority: optional
 Architecture: all
@@ -53,6 +53,6 @@ exit 0
 POSTINST
 chmod 755 "$PKG_DIR/DEBIAN/postinst"
 
-dpkg-deb --build "$PKG_DIR" volhostlocal_1.0.1_all.deb
+dpkg-deb --build "$PKG_DIR" volhostlocal_1.0.2_all.deb
 rm -rf "$PKG_DIR"
-echo "Paket olusturuldu: volhostlocal_1.0.1_all.deb"
+echo "Paket olusturuldu: volhostlocal_1.0.2_all.deb"

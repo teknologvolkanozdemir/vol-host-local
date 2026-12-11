@@ -1,95 +1,19 @@
 #!/bin/bash
 set -e
 
-mkdir -p /var/lib/volhostlocal /var/www/users /var/mail/vhosts
-python3 /usr/share/volhostlocal/core/db_manager.py
-chown -R www-data:www-data /var/lib/volhostlocal
-chmod 775 /var/lib/volhostlocal
-chmod 664 /var/lib/volhostlocal/volhostlocal.db
+mkdir -p /var/lib/volhostlocal /var/www/users /var/mail/vhosts /etc/dovecot /etc/postfix
 
 if ! id -u vmail >/dev/null 2>&1; then
     groupadd -g 5000 vmail
-    useradd -g vmail -u 5000 vmail -d /var/mail/vhosts -s /usr/sbin/nologin
+    useradd -g vmail -u 5000 vmail -d /var/mail/vhosts -m -s /usr/sbin/nologin
 fi
 chown -R vmail:vmail /var/mail/vhosts
 
-cat << 'SUDOERS' > /etc/sudoers.d/volhostlocal
-www-data ALL=(ALL) NOPASSWD: /usr/share/volhostlocal/scripts/sys_helper.sh
-SUDOERS
-chmod 440 /etc/sudoers.d/volhostlocal
-
-for DOMAIN in volhost.vol kullanici.vol phpmyadmin.vol webmail.vol; do
-    if ! grep -qE "\s${DOMAIN}(\s|$)" /etc/hosts; then
-        echo "127.0.0.1 ${DOMAIN}" >> /etc/hosts
-    fi
-done
-
-cat << 'VHOST_ADMIN' > /etc/apache2/sites-available/volhost.vol.conf
-<VirtualHost *:80>
-    ServerName volhost.vol
-    DocumentRoot /usr/share/volhostlocal/web/admin
-    <Directory /usr/share/volhostlocal/web/admin>
-        Options FollowSymLinks
-        AllowOverride All
-        Require all granted
-    </Directory>
-</VirtualHost>
-VHOST_ADMIN
-
-cat << 'VHOST_USER' > /etc/apache2/sites-available/kullanici.vol.conf
-<VirtualHost *:80>
-    ServerName kullanici.vol
-    DocumentRoot /usr/share/volhostlocal/web/user
-    <Directory /usr/share/volhostlocal/web/user>
-        Options FollowSymLinks
-        AllowOverride All
-        Require all granted
-    </Directory>
-</VirtualHost>
-VHOST_USER
-
-cat << 'VHOST_PMA' > /etc/apache2/sites-available/phpmyadmin.vol.conf
-<VirtualHost *:80>
-    ServerName phpmyadmin.vol
-    DocumentRoot /usr/share/phpmyadmin
-    <Directory /usr/share/phpmyadmin>
-        Options FollowSymLinks
-        DirectoryIndex index.php
-        AllowOverride All
-        Require all granted
-    </Directory>
-</VirtualHost>
-VHOST_PMA
-
-cat << 'VHOST_MAIL' > /etc/apache2/sites-available/webmail.vol.conf
-<VirtualHost *:80>
-    ServerName webmail.vol
-    DocumentRoot /usr/share/roundcube
-    <Directory /usr/share/roundcube>
-        Options +FollowSymLinks
-        DirectoryIndex index.php
-        AllowOverride All
-        Require all granted
-    </Directory>
-    <Directory /var/lib/roundcube>
-        Options +FollowSymLinks
-        AllowOverride All
-        Require all granted
-    </Directory>
-</VirtualHost>
-VHOST_MAIL
-
-postconf -e "myhostname = developer.vol"
-postconf -e "mydestination = localhost"
-postconf -e "virtual_mailbox_domains = hash:/etc/postfix/vhosts"
-postconf -e "virtual_mailbox_base = /var/mail/vhosts"
-postconf -e "virtual_mailbox_maps = hash:/etc/postfix/vmaps"
-postconf -e "virtual_minimum_uid = 100"
-postconf -e "virtual_uid_maps = static:5000"
-postconf -e "virtual_gid_maps = static:5000"
-postconf -e "smtpd_sasl_type = dovecot"
-postconf -e "smtpd_sasl_path = private/auth"
-postconf -e "smtpd_sasl_auth_enable = yes"
+touch /etc/dovecot/users /etc/postfix/virtual_mailbox_domains /etc/postfix/virtual_mailbox_maps
+chmod 640 /etc/dovecot/users
+chown root:dovecot /etc/dovecot/users
+postmap /etc/postfix/virtual_mailbox_domains
+postmap /etc/postfix/virtual_mailbox_maps
 
 cat << 'DOVE_SQL' > /etc/dovecot/conf.d/99-volhostlocal.conf
 mail_location = maildir:/var/mail/vhosts/%d/%n/Maildir
@@ -112,20 +36,87 @@ disable_plaintext_auth = no
 ssl = no
 DOVE_SQL
 
+postconf -e "virtual_mailbox_domains = hash:/etc/postfix/virtual_mailbox_domains"
+postconf -e "virtual_mailbox_base = /var/mail/vhosts"
+postconf -e "virtual_mailbox_maps = hash:/etc/postfix/virtual_mailbox_maps"
+postconf -e "virtual_minimum_uid = 100"
+postconf -e "virtual_uid_maps = static:5000"
+postconf -e "virtual_gid_maps = static:5000"
+postconf -e "smtpd_sasl_type = dovecot"
+postconf -e "smtpd_sasl_path = private/auth"
+postconf -e "smtpd_sasl_auth_enable = yes"
+
 if [ -f /etc/roundcube/config.inc.php ]; then
+    mkdir -p /var/lib/roundcube/db
+    if [ ! -f /var/lib/roundcube/db/sqlite.db ] && [ -f /usr/share/roundcube/SQL/sqlite.initial.sql ]; then
+        sqlite3 /var/lib/roundcube/db/sqlite.db < /usr/share/roundcube/SQL/sqlite.initial.sql
+    fi
+    chown -R www-data:www-data /var/lib/roundcube/db /var/log/roundcube /var/lib/roundcube/temp 2>/dev/null || true
+    if ! grep -q "sqlite:////var/lib/roundcube/db/sqlite.db" /etc/roundcube/config.inc.php; then
+        echo "\$config['db_dsnw'] = 'sqlite:////var/lib/roundcube/db/sqlite.db?mode=0646';" >> /etc/roundcube/config.inc.php
+    fi
     sed -i "s|\$config\['default_host'\] = .*|\$config['default_host'] = 'localhost';|g" /etc/roundcube/config.inc.php
     sed -i "s|\$config\['smtp_server'\] = .*|\$config['smtp_server'] = 'localhost';|g" /etc/roundcube/config.inc.php
     sed -i "s|\$config\['smtp_port'\] = .*|\$config['smtp_port'] = 25;|g" /etc/roundcube/config.inc.php
 fi
 
-/usr/share/volhostlocal/scripts/sys_helper.sh sync-mail
+cat << 'APACHE_CONF' > /etc/apache2/sites-available/volhostlocal-core.conf
+<VirtualHost *:80>
+    ServerName volhost.vol
+    DocumentRoot /usr/share/volhostlocal/web/admin
+    <Directory /usr/share/volhostlocal/web/admin>
+        Options -Indexes +FollowSymLinks
+        AllowOverride All
+        Require all granted
+    </Directory>
+</VirtualHost>
 
-a2dissite volhostlocal.local.conf >/dev/null 2>&1 || true
-rm -f /etc/apache2/sites-available/volhostlocal.local.conf
-sed -i '/volhostlocal.local/d' /etc/hosts
+<VirtualHost *:80>
+    ServerName kullanici.vol
+    DocumentRoot /usr/share/volhostlocal/web/user
+    <Directory /usr/share/volhostlocal/web/user>
+        Options -Indexes +FollowSymLinks
+        AllowOverride All
+        Require all granted
+    </Directory>
+</VirtualHost>
+
+<VirtualHost *:80>
+    ServerName phpmyadmin.vol
+    DocumentRoot /usr/share/phpmyadmin
+    <Directory /usr/share/phpmyadmin>
+        Options FollowSymLinks
+        DirectoryIndex index.php
+        AllowOverride All
+        Require all granted
+    </Directory>
+</VirtualHost>
+
+<VirtualHost *:80>
+    ServerName webmail.vol
+    DocumentRoot /var/lib/roundcube/public_html
+    <Directory /var/lib/roundcube/public_html>
+        Options +FollowSymLinks
+        AllowOverride All
+        Require all granted
+    </Directory>
+</VirtualHost>
+APACHE_CONF
+
+for domain in volhost.vol kullanici.vol phpmyadmin.vol webmail.vol; do
+    grep -q "127.0.0.1 $domain" /etc/hosts || echo "127.0.0.1 $domain" >> /etc/hosts
+done
 
 a2enmod rewrite >/dev/null 2>&1 || true
-a2ensite volhost.vol.conf kullanici.vol.conf phpmyadmin.vol.conf webmail.vol.conf >/dev/null
+a2ensite volhostlocal-core.conf >/dev/null 2>&1 || true
+
+chown -R www-data:www-data /var/lib/volhostlocal
+chmod 775 /var/lib/volhostlocal
+
+if ! grep -q "www-data ALL=(ALL) NOPASSWD: /usr/share/volhostlocal/scripts/sys-helper.sh" /etc/sudoers.d/volhostlocal 2>/dev/null; then
+    echo "www-data ALL=(ALL) NOPASSWD: /usr/share/volhostlocal/scripts/sys-helper.sh" > /etc/sudoers.d/volhostlocal
+    chmod 440 /etc/sudoers.d/volhostlocal
+fi
 
 systemctl enable apache2 mariadb postfix dovecot >/dev/null 2>&1 || true
-systemctl restart apache2 mariadb postfix dovecot
+systemctl restart apache2 mariadb postfix dovecot || true

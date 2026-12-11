@@ -1,4 +1,4 @@
-# VolHostLocal v1.0.1
+# VolHostLocal v1.0.2
 
 **VolHostLocal**, Raspberry Pi OS (64-bit) ve Debian tabanlı sistemler için geliştirilmiş; çok kullanıcılı hesap yönetimi, site ve e-posta kota denetimi ile entegre Roundcube webmail altyapısına sahip açık kaynaklı (GNU GPLv3) yerel hosting kontrol panelidir.
 
@@ -14,10 +14,10 @@
 
 En güncel `.deb` paketini indirip bağımlılıklarıyla birlikte kurmak için terminalde aşağıdaki komutu çalıştırın:
 
-    wget -O /tmp/volhostlocal_1.0.1_all.deb https://github.com/teknologvolkanozdemir/vol-host-local/releases/download/v1.0.1/volhostlocal_1.0.1_all.deb
+    wget -O /tmp/volhostlocal_1.0.2_all.deb https://github.com/teknologvolkanozdemir/vol-host-local/releases/download/v1.0.2/volhostlocal_1.0.2_all.deb
     sudo apt update
-    sudo DEBIAN_FRONTEND=noninteractive apt install -y /tmp/volhostlocal_1.0.1_all.deb
-    rm -f /tmp/volhostlocal_1.0.1_all.deb
+    sudo DEBIAN_FRONTEND=noninteractive apt install -y /tmp/volhostlocal_1.0.2_all.deb
+    rm -f /tmp/volhostlocal_1.0.2_all.deb
 
 ## Kaldırma
 
