@@ -1,10 +1,9 @@
-VolHostLocal, Raspberry Pi OS (ARM64) ve Debian tabanlı sistemler için geliştirilmiş yerel web sunucusu yönetim paneli ve tek tıkla uygulama kurucusudur.
+VolHostLocal, Raspberry Pi OS üzerinde çalışan; çok kullanıcılı hesap ve kota yönetimi, Apache2 sanal sunucu otomasyonu, MariaDB/phpMyAdmin erişimi ve Postfix/Dovecot/Roundcube tabanlı yerel e-posta altyapısı sunan açık kaynaklı yerel hosting kontrol panelidir.
 
-Özellikler:
-- Apache2 ve MariaDB servislerini Python GTK3 masaüstü arayüzünden tek tıkla başlatma, durdurma ve yeniden başlatma
-- Otomatik yerel alan adı (.local), /etc/hosts kaydı ve Apache VirtualHost oluşturma
-- Veritabanı ve kullanıcı tanımlaması dahil tek tıkla Türkçe WordPress kurulumu
-- Doğrudan phpMyAdmin veritabanı yönetimi erişimi
-- Orca ekran okuyucu ile tam uyumlu erişilebilir masaüstü ve web arayüzü (http://volhostlocal.local)
+Erişim Noktaları:
+- Ana Yönetim Merkezi: http://volhost.vol
+- Kullanıcı Kontrol Paneli: http://kullanici.vol
+- Veritabanı Yönetimi: http://phpmyadmin.vol
+- Webmail (Roundcube): http://webmail.vol
 
-Geliştirici: Volkan Özdemir (Volkan Özdemir Yazılım Hizmetleri)
+Uygulama arayüzü ve web panelleri Orca ekran okuyucu uyumluluğu esas alınarak geliştirilmiştir.

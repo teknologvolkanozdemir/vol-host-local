@@ -1,0 +1,82 @@
+<?php
+session_start();
+
+define('DB_PATH', '/var/lib/volhostlocal/volhostlocal.db');
+
+function get_db(): PDO {
+    $pdo = new PDO('sqlite:' . DB_PATH);
+    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+    return $pdo;
+}
+
+function verify_pbkdf2(string $password, string $stored): bool {
+    $parts = explode('$', $stored);
+    if (count($parts) !== 3 || $parts[0] !== 'pbkdf2_sha256') {
+        return false;
+    }
+    $calc = hash_pbkdf2('sha256', $password, $parts[1], 120000);
+    return hash_equals($parts[2], $calc);
+}
+
+function hash_pbkdf2_str(string $password): string {
+    $salt = bin2hex(random_bytes(16));
+    $calc = hash_pbkdf2('sha256', $password, $salt, 120000);
+    return "pbkdf2_sha256\${$salt}\${$calc}";
+}
+
+function run_helper(string $action, string $p1 = '', string $p2 = '', string $p3 = ''): bool {
+    $cmd = sprintf(
+        'sudo /usr/share/volhostlocal/scripts/sys_helper.sh %s %s %s %s 2>&1',
+        escapeshellarg($action),
+        escapeshellarg($p1),
+        escapeshellarg($p2),
+        escapeshellarg($p3)
+    );
+    exec($cmd, $out, $code);
+    return $code === 0;
+}
+
+function render_header(string $title, string $subtitle, array $nav = []): void {
+    echo '<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8">';
+    echo '<meta name="viewport" content="width=device-width, initial-scale=1.0">';
+    echo '<title>' . htmlspecialchars($title) . '</title>';
+    echo '<style>
+        body { font-family: system-ui, -apple-system, sans-serif; background: #f1f5f9; color: #0f172a; margin: 0; padding: 24px; line-height: 1.5; }
+        .container { max-width: 960px; margin: 0 auto; }
+        .banner { background: #0f172a; color: #ffffff; padding: 24px 28px; border-radius: 8px; margin-bottom: 20px; }
+        .banner h1 { margin: 0 0 6px 0; font-size: 1.5rem; }
+        .banner p { margin: 0; color: #cbd5e1; font-size: 0.95rem; }
+        .nav { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
+        .nav a { background: #ffffff; color: #0f172a; text-decoration: none; padding: 10px 16px; border-radius: 6px; border: 1px solid #cbd5e1; font-weight: 600; }
+        .nav a:hover, .nav a:focus { background: #e2e8f0; outline: 2px solid #0284c7; }
+        .card { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 22px 26px; margin-bottom: 20px; }
+        .card h2 { margin-top: 0; font-size: 1.2rem; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px; }
+        .form-group { margin-bottom: 14px; }
+        label { display: block; font-weight: 600; margin-bottom: 6px; }
+        input[type="text"], input[type="password"], input[type="number"], select { width: 100%; max-width: 440px; padding: 10px; border: 1px solid #94a3b8; border-radius: 6px; font-size: 1rem; box-sizing: border-box; }
+        input:focus, select:focus, button:focus { outline: 3px solid #0284c7; outline-offset: 1px; }
+        button { background: #0284c7; color: #ffffff; border: none; padding: 10px 18px; border-radius: 6px; font-size: 1rem; font-weight: 600; cursor: pointer; }
+        button:hover { background: #0369a1; }
+        button.danger { background: #dc2626; }
+        button.danger:hover { background: #b91c1c; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #e2e8f0; }
+        th { background: #f8fafc; font-weight: 700; }
+        .alert { padding: 12px 16px; border-radius: 6px; margin-bottom: 16px; font-weight: 600; }
+        .alert-ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+        .alert-err { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+    </style></head><body><main class="container">';
+    echo '<header class="banner"><h1>' . htmlspecialchars($title) . '</h1><p>' . htmlspecialchars($subtitle) . '</p></header>';
+    if (!empty($nav)) {
+        echo '<nav class="nav" aria-label="Üst Menü">';
+        foreach ($nav as $label => $href) {
+            echo '<a href="' . htmlspecialchars($href) . '">' . htmlspecialchars($label) . '</a>';
+        }
+        echo '</nav>';
+    }
+}
+
+function render_footer(): void {
+    echo '</main></body></html>';
+}
