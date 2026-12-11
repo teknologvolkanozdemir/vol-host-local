@@ -2,6 +2,7 @@
 set -e
 
 mkdir -p /var/lib/volhostlocal /var/www/users /var/mail/vhosts /etc/dovecot /etc/postfix
+chmod -R 755 /usr/share/volhostlocal/web 2>/dev/null || true
 
 if ! id -u vmail >/dev/null 2>&1; then
     groupadd -g 5000 vmail
@@ -107,6 +108,8 @@ for domain in volhost.vol kullanici.vol phpmyadmin.vol webmail.vol; do
     grep -q "127.0.0.1 $domain" /etc/hosts || echo "127.0.0.1 $domain" >> /etc/hosts
 done
 
+PHP_MOD=$(ls /etc/apache2/mods-available/php*.load 2>/dev/null | head -n 1 | xargs -r basename -s .load)
+[ -n "$PHP_MOD" ] && a2enmod "$PHP_MOD" >/dev/null 2>&1 || true
 a2enmod rewrite >/dev/null 2>&1 || true
 a2ensite volhostlocal-core.conf >/dev/null 2>&1 || true
 
