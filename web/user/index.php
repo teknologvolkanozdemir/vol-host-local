@@ -14,7 +14,7 @@ if (isset($_GET['logout'])) {
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'login') {
     $u = trim($_POST['username'] ?? '');
     $p = $_POST['password'] ?? '';
-    $stmt = $db->prepare('SELECT * FROM users WHERE username = ? AND status = 1');
+    $stmt = $db->prepare('SELECT * FROM users WHERE username = ?');
     $stmt->execute([$u]);
     $userRow = $stmt->fetch();
     if ($userRow && verify_pbkdf2($p, $userRow['password_hash'])) {
