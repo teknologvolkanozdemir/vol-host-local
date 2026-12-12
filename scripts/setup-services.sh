@@ -9,9 +9,9 @@ import sqlite3
 conn = sqlite3.connect("/var/lib/volhostlocal/volhostlocal.db")
 c = conn.cursor()
 c.execute("CREATE TABLE IF NOT EXISTS admin_auth (id INTEGER PRIMARY KEY, username TEXT UNIQUE, password_hash TEXT)")
-c.execute("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE, password_hash TEXT, site_quota INTEGER DEFAULT 5, email_quota INTEGER DEFAULT 10, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)")
-c.execute("CREATE TABLE IF NOT EXISTS sites (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, domain TEXT UNIQUE, doc_root TEXT, db_name TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)")
-c.execute("CREATE TABLE IF NOT EXISTS emails (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, site_id INTEGER, email_address TEXT UNIQUE, password_hash TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)")
+c.execute("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE, password_hash TEXT, max_sites INTEGER DEFAULT 5, max_emails INTEGER DEFAULT 10, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)")
+c.execute("CREATE TABLE IF NOT EXISTS sites (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, domain TEXT UNIQUE, doc_root TEXT, db_name TEXT, db_user TEXT, db_pass TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)")
+c.execute("CREATE TABLE IF NOT EXISTS mailboxes (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, site_id INTEGER, email_address TEXT UNIQUE, password_hash TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)")
 conn.commit()
 conn.close()
 '
