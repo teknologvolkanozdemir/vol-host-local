@@ -36,7 +36,7 @@ h1 { margin-top: 0; color: #0f172a; }
 HTML
 
         chown -R www-data:www-data "/var/www/users/${USERNAME}"
-        chmod -R 755 "/var/www/users/${USERNAME}"
+        chmod -R 775 "/var/www/users/${USERNAME}"
 
         cat << VHOST > "/etc/apache2/sites-available/${DOMAIN}.conf"
 <VirtualHost *:80>
