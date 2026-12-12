@@ -152,3 +152,26 @@ setfacl -R -m u:www-data:rwx -m d:u:www-data:rwx /var/www/users 2>/dev/null || t
 mariadb -e "ALTER USER 'root'@'localhost' IDENTIFIED VIA unix_socket OR mysql_native_password USING PASSWORD('root'); FLUSH PRIVILEGES;" 2>/dev/null || true
 
 [ -n "${SUDO_USER:-}" ] && setfacl -R -m "u:${SUDO_USER}:rwx" -m "d:u:${SUDO_USER}:rwx" /var/www/users 2>/dev/null || true
+
+groupadd -g 5000 vmail 2>/dev/null || true
+useradd -g vmail -u 5000 vmail -d /var/mail 2>/dev/null || true
+mkdir -p /var/mail/vhosts
+chown -R vmail:vmail /var/mail/vhosts
+touch /etc/postfix/vhosts /etc/postfix/vmaps
+postmap /etc/postfix/vmaps
+postconf -e "inet_interfaces = loopback-only"
+postconf -e "mydestination = localhost"
+postconf -e "virtual_mailbox_domains = /etc/postfix/vhosts"
+postconf -e "virtual_mailbox_base = /var/mail/vhosts"
+postconf -e "virtual_mailbox_maps = hash:/etc/postfix/vmaps"
+postconf -e "virtual_minimum_uid = 100"
+postconf -e "virtual_uid_maps = static:5000"
+postconf -e "virtual_gid_maps = static:5000"
+systemctl enable --now postfix
+systemctl restart postfix
+sed -i '/smtp_host/d;/smtp_user/d;/smtp_pass/d' /etc/roundcube/config.inc.php 2>/dev/null || true
+printf "\n\$config['smtp_host'] = '127.0.0.1:25';\n\$config['smtp_user'] = '';\n\$config['smtp_pass'] = '';\n" >> /etc/roundcube/config.inc.php
+sed -i 's|/var/lib/roundcube/public_html|/usr/share/roundcube|g' /etc/apache2/sites-available/volhostlocal-core.conf 2>/dev/null || true
+grep -q "Directory /usr/share/roundcube" /etc/apache2/sites-available/volhostlocal-core.conf || printf "\n<Directory /usr/share/roundcube>\n    Options +FollowSymLinks\n    AllowOverride All\n    DirectoryIndex index.php\n    Require all granted\n</Directory>\n" >> /etc/apache2/sites-available/volhostlocal-core.conf
+chown -R www-data:www-data /var/lib/roundcube /var/log/roundcube 2>/dev/null || true
+systemctl reload apache2 2>/dev/null || true

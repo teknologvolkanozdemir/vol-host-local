@@ -138,6 +138,11 @@ VHOST
         ;;
 
     sync-mail)
+        awk -F: '/@/ {print $1}' /etc/dovecot/users 2>/dev/null | awk -F@ '{print $2}' | sort -u > /etc/postfix/vhosts 2>/dev/null || true
+        awk -F: '/@/ {split($1,a,"@"); print $1" "a[2]"/"a[1]"/Maildir/"}' /etc/dovecot/users 2>/dev/null > /etc/postfix/vmaps 2>/dev/null || true
+        postmap /etc/postfix/vmaps 2>/dev/null || true
+        chown -R vmail:vmail /var/mail/vhosts 2>/dev/null || true
+        systemctl reload postfix 2>/dev/null || true
         mkdir -p /var/mail/vhosts /etc/postfix /etc/dovecot
         sqlite3 -separator ' ' /var/lib/volhostlocal/volhostlocal.db "SELECT substr(email_address, instr(email_address, '@') + 1), 'OK' FROM mailboxes GROUP BY 1;" > /etc/postfix/vhosts 2>/dev/null || true
         sqlite3 /var/lib/volhostlocal/volhostlocal.db "SELECT email_address || ' ' || substr(email_address, instr(email_address, '@') + 1) || '/' || substr(email_address, 1, instr(email_address, '@') - 1) || '/Maildir/' FROM mailboxes;" > /etc/postfix/vmaps 2>/dev/null || true
