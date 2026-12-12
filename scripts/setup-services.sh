@@ -8,8 +8,8 @@ python3 -c '
 import sqlite3
 conn = sqlite3.connect("/var/lib/volhostlocal/volhostlocal.db")
 c = conn.cursor()
-c.execute("CREATE TABLE IF NOT EXISTS admin_auth (id INTEGER PRIMARY KEY, username TEXT UNIQUE, password TEXT)")
-c.execute("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE, password TEXT, site_quota INTEGER DEFAULT 5, email_quota INTEGER DEFAULT 10, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)")
+c.execute("CREATE TABLE IF NOT EXISTS admin_auth (id INTEGER PRIMARY KEY, username TEXT UNIQUE, password_hash TEXT)")
+c.execute("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE, password_hash TEXT, site_quota INTEGER DEFAULT 5, email_quota INTEGER DEFAULT 10, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)")
 c.execute("CREATE TABLE IF NOT EXISTS sites (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, domain TEXT UNIQUE, doc_root TEXT, db_name TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)")
 c.execute("CREATE TABLE IF NOT EXISTS emails (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, site_id INTEGER, email_address TEXT UNIQUE, password_hash TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)")
 conn.commit()
@@ -33,15 +33,23 @@ postmap /etc/postfix/virtual_mailbox_domains
 postmap /etc/postfix/virtual_mailbox_maps
 
 cat << 'DOVE_SQL' > /etc/dovecot/conf.d/99-volhostlocal.conf
-mail_location = maildir:/var/mail/vhosts/%d/%n/Maildir
-passdb {
-  driver = passwd-file
-  args = scheme=SHA512-CRYPT username_format=%u /etc/dovecot/users
+dovecot_config_version = 2.4.0
+dovecot_storage_version = 2.4.0
+
+mail_driver = maildir
+mail_path = /var/mail/vhosts/%{user | domain}/%{user | username}/Maildir
+mail_uid = vmail
+mail_gid = vmail
+
+passdb passwd-file {
+  default_password_scheme = SHA512-CRYPT
+  passwd_file_path = /etc/dovecot/users
 }
-userdb {
-  driver = passwd-file
-  args = username_format=%u /etc/dovecot/users
+
+userdb passwd-file {
+  passwd_file_path = /etc/dovecot/users
 }
+
 service auth {
   unix_listener /var/spool/postfix/private/auth {
     mode = 0660
@@ -49,7 +57,8 @@ service auth {
     group = postfix
   }
 }
-disable_plaintext_auth = no
+
+auth_allow_cleartext = yes
 ssl = no
 DOVE_SQL
 
