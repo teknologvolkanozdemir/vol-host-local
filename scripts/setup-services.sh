@@ -175,3 +175,11 @@ sed -i 's|/var/lib/roundcube/public_html|/usr/share/roundcube|g' /etc/apache2/si
 grep -q "Directory /usr/share/roundcube" /etc/apache2/sites-available/volhostlocal-core.conf || printf "\n<Directory /usr/share/roundcube>\n    Options +FollowSymLinks\n    AllowOverride All\n    DirectoryIndex index.php\n    Require all granted\n</Directory>\n" >> /etc/apache2/sites-available/volhostlocal-core.conf
 chown -R www-data:www-data /var/lib/roundcube /var/log/roundcube 2>/dev/null || true
 systemctl reload apache2 2>/dev/null || true
+
+mkdir -p /etc/volhostlocal
+printf "<?php\nif (!defined('FS_METHOD')) { define('FS_METHOD', 'direct'); }\n" > /etc/volhostlocal/prepend.php
+for ini in /etc/php/*/apache2/conf.d; do
+    [ -d "$ini" ] && echo "auto_prepend_file = /etc/volhostlocal/prepend.php" > "$ini/99-volhostlocal.ini"
+done
+chmod -R 2775 /var/www/users 2>/dev/null || true
+systemctl reload apache2 2>/dev/null || true
