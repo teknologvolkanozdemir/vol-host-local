@@ -147,3 +147,6 @@ fi
 
 systemctl enable apache2 mariadb postfix dovecot >/dev/null 2>&1 || true
 systemctl restart apache2 mariadb postfix dovecot || true
+
+setfacl -R -m u:www-data:rwx -m d:u:www-data:rwx /var/www/users 2>/dev/null || true
+mariadb -e "ALTER USER 'root'@'localhost' IDENTIFIED VIA unix_socket OR mysql_native_password USING PASSWORD('root'); FLUSH PRIVILEGES;" 2>/dev/null || true

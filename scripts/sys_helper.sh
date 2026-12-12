@@ -7,6 +7,15 @@ PARAM2="$3"
 PARAM3="$4"
 
 case "$ACTION" in
+    fix-perms)
+        USERNAME=$(printf "%s" "$PARAM1" | tr -cd "a-zA-Z0-9_-")
+        if [ -d "/var/www/users/${USERNAME}" ]; then
+            chown -R www-data:www-data "/var/www/users/${USERNAME}"
+            chmod -R 775 "/var/www/users/${USERNAME}"
+            setfacl -R -m u:www-data:rwx -m d:u:www-data:rwx "/var/www/users/${USERNAME}" 2>/dev/null || true
+        fi
+        ;;
+
     create-site)
         DOMAIN="$PARAM1"
         USERNAME="$PARAM2"
@@ -37,6 +46,7 @@ HTML
 
         chown -R www-data:www-data "/var/www/users/${USERNAME}"
         chmod -R 775 "/var/www/users/${USERNAME}"
+        setfacl -R -m u:www-data:rwx -m d:u:www-data:rwx "/var/www/users/${USERNAME}" 2>/dev/null || true
 
         cat << VHOST > "/etc/apache2/sites-available/${DOMAIN}.conf"
 <VirtualHost *:80>
@@ -72,14 +82,57 @@ VHOST
         ;;
 
     create-db)
-        DB_NAME="$PARAM1"
-        DB_USER="$PARAM2"
-        DB_PASS="$PARAM3"
-        mysql -e "CREATE DATABASE IF NOT EXISTS \`${DB_NAME}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-        mysql -e "CREATE USER IF NOT EXISTS '${DB_USER}'@'localhost' IDENTIFIED BY '${DB_PASS}';"
-        mysql -e "ALTER USER '${DB_USER}'@'localhost' IDENTIFIED BY '${DB_PASS}';"
-        mysql -e "GRANT ALL PRIVILEGES ON \`${DB_NAME}\`.* TO '${DB_USER}'@'localhost';"
-        mysql -e "FLUSH PRIVILEGES;"
+        DB_NAME=$(printf '%s' "$PARAM1" | tr -cd 'a-zA-Z0-9_')
+        DB_USER=$(printf '%s' "$PARAM2" | tr -cd 'a-zA-Z0-9_')
+        DB_PASS_ESC=$(printf '%s' "$PARAM3" | sed "s/'/''/g")
+        if mariadb -e "SELECT 1;" >/dev/null 2>&1; then
+            MYSQL_CMD="mariadb"
+        elif [ -f /etc/mysql/debian.cnf ] && mariadb --defaults-file=/etc/mysql/debian.cnf -e "SELECT 1;" >/dev/null 2>&1; then
+            MYSQL_CMD="mariadb --defaults-file=/etc/mysql/debian.cnf"
+        else
+            MYSQL_CMD="mariadb -u root -proot"
+        fi
+        $MYSQL_CMD -e "CREATE DATABASE IF NOT EXISTS \`${DB_NAME}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+        $MYSQL_CMD -e "CREATE USER IF NOT EXISTS '${DB_USER}'@'localhost' IDENTIFIED BY '${DB_PASS_ESC}';"
+        $MYSQL_CMD -e "ALTER USER '${DB_USER}'@'localhost' IDENTIFIED BY '${DB_PASS_ESC}';"
+        $MYSQL_CMD -e "CREATE USER IF NOT EXISTS '${DB_USER}'@'127.0.0.1' IDENTIFIED BY '${DB_PASS_ESC}';"
+        $MYSQL_CMD -e "ALTER USER '${DB_USER}'@'127.0.0.1' IDENTIFIED BY '${DB_PASS_ESC}';"
+        $MYSQL_CMD -e "GRANT ALL PRIVILEGES ON \`${DB_NAME}\`.* TO '${DB_USER}'@'localhost';"
+        $MYSQL_CMD -e "GRANT ALL PRIVILEGES ON \`${DB_NAME}\`.* TO '${DB_USER}'@'127.0.0.1';"
+        $MYSQL_CMD -e "FLUSH PRIVILEGES;"
+        ;;
+
+    update-db-pass)
+        DB_USER=$(printf '%s' "$PARAM1" | tr -cd 'a-zA-Z0-9_')
+        DB_PASS_ESC=$(printf '%s' "$PARAM2" | sed "s/'/''/g")
+        if mariadb -e "SELECT 1;" >/dev/null 2>&1; then
+            MYSQL_CMD="mariadb"
+        elif [ -f /etc/mysql/debian.cnf ] && mariadb --defaults-file=/etc/mysql/debian.cnf -e "SELECT 1;" >/dev/null 2>&1; then
+            MYSQL_CMD="mariadb --defaults-file=/etc/mysql/debian.cnf"
+        else
+            MYSQL_CMD="mariadb -u root -proot"
+        fi
+        $MYSQL_CMD -e "CREATE USER IF NOT EXISTS '${DB_USER}'@'localhost' IDENTIFIED BY '${DB_PASS_ESC}';"
+        $MYSQL_CMD -e "ALTER USER '${DB_USER}'@'localhost' IDENTIFIED BY '${DB_PASS_ESC}';"
+        $MYSQL_CMD -e "CREATE USER IF NOT EXISTS '${DB_USER}'@'127.0.0.1' IDENTIFIED BY '${DB_PASS_ESC}';"
+        $MYSQL_CMD -e "ALTER USER '${DB_USER}'@'127.0.0.1' IDENTIFIED BY '${DB_PASS_ESC}';"
+        $MYSQL_CMD -e "FLUSH PRIVILEGES;"
+        ;;
+
+    delete-db)
+        DB_NAME=$(printf '%s' "$PARAM1" | tr -cd 'a-zA-Z0-9_')
+        DB_USER=$(printf '%s' "$PARAM2" | tr -cd 'a-zA-Z0-9_')
+        if mariadb -e "SELECT 1;" >/dev/null 2>&1; then
+            MYSQL_CMD="mariadb"
+        elif [ -f /etc/mysql/debian.cnf ] && mariadb --defaults-file=/etc/mysql/debian.cnf -e "SELECT 1;" >/dev/null 2>&1; then
+            MYSQL_CMD="mariadb --defaults-file=/etc/mysql/debian.cnf"
+        else
+            MYSQL_CMD="mariadb -u root -proot"
+        fi
+        $MYSQL_CMD -e "DROP DATABASE IF EXISTS \`${DB_NAME}\`;"
+        $MYSQL_CMD -e "DROP USER IF EXISTS '${DB_USER}'@'localhost';"
+        $MYSQL_CMD -e "DROP USER IF EXISTS '${DB_USER}'@'127.0.0.1';"
+        $MYSQL_CMD -e "FLUSH PRIVILEGES;"
         ;;
 
     sync-mail)
