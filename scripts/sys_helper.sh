@@ -86,7 +86,7 @@ VHOST
         mkdir -p /var/mail/vhosts /etc/postfix /etc/dovecot
         sqlite3 -separator ' ' /var/lib/volhostlocal/volhostlocal.db "SELECT substr(email_address, instr(email_address, '@') + 1), 'OK' FROM mailboxes GROUP BY 1;" > /etc/postfix/vhosts 2>/dev/null || true
         sqlite3 /var/lib/volhostlocal/volhostlocal.db "SELECT email_address || ' ' || substr(email_address, instr(email_address, '@') + 1) || '/' || substr(email_address, 1, instr(email_address, '@') - 1) || '/Maildir/' FROM mailboxes;" > /etc/postfix/vmaps 2>/dev/null || true
-        sqlite3 /var/lib/volhostlocal/volhostlocal.db "SELECT email_address || ':{SHA512-CRYPT}' || password_hash || ':5000:5000::/var/mail/vhosts/' || substr(email_address, instr(email_address, '@') + 1) || '/' || substr(email_address, 1, instr(email_address, '@') - 1) || '::' FROM mailboxes;" > /etc/dovecot/users 2>/dev/null || true
+        sqlite3 /var/lib/volhostlocal/volhostlocal.db "SELECT email_address || ':{SHA512-CRYPT}' || password_hash || ':5000:5000::/var/mail/vhosts/' || substr(email_address, instr(email_address, '@') + 1) || '/' || substr(email_address, 1, instr(email_address, '@') - 1) || '::' FROM mailboxes;" > /etc/dovecot/users 2>/dev/null || true; chmod 640 /etc/dovecot/users 2>/dev/null || true; chown root:dovecot /etc/dovecot/users 2>/dev/null || true
 
         if command -v postmap >/dev/null 2>&1; then
             postmap /etc/postfix/vhosts 2>/dev/null || true

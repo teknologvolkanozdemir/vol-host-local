@@ -37,7 +37,9 @@ dovecot_config_version = 2.4.0
 dovecot_storage_version = 2.4.0
 
 mail_driver = maildir
+mail_home = /var/mail/vhosts/%{user | domain}/%{user | username}
 mail_path = /var/mail/vhosts/%{user | domain}/%{user | username}/Maildir
+mail_inbox_path = /var/mail/vhosts/%{user | domain}/%{user | username}/Maildir
 mail_uid = vmail
 mail_gid = vmail
 
@@ -138,8 +140,8 @@ PHP_MOD=$(ls /etc/apache2/mods-available/php*.load 2>/dev/null | head -n 1 | xar
 a2enmod rewrite >/dev/null 2>&1 || true
 a2ensite volhostlocal-core.conf >/dev/null 2>&1 || true
 
-if ! grep -q "www-data ALL=(ALL) NOPASSWD: /usr/share/volhostlocal/scripts/sys-helper.sh" /etc/sudoers.d/volhostlocal 2>/dev/null; then
-    echo "www-data ALL=(ALL) NOPASSWD: /usr/share/volhostlocal/scripts/sys-helper.sh" > /etc/sudoers.d/volhostlocal
+if ! grep -q "www-data ALL=(ALL) NOPASSWD: /usr/share/volhostlocal/scripts/sys_helper.sh" /etc/sudoers.d/volhostlocal 2>/dev/null; then
+    echo "www-data ALL=(ALL) NOPASSWD: /usr/share/volhostlocal/scripts/sys_helper.sh" > /etc/sudoers.d/volhostlocal
     chmod 440 /etc/sudoers.d/volhostlocal
 fi
 
