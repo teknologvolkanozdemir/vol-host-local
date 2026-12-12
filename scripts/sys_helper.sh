@@ -13,6 +13,7 @@ case "$ACTION" in
             chown -R www-data:www-data "/var/www/users/${USERNAME}"
             chmod -R 775 "/var/www/users/${USERNAME}"
             setfacl -R -m u:www-data:rwx -m d:u:www-data:rwx "/var/www/users/${USERNAME}" 2>/dev/null || true
+        [ -n "${SUDO_USER:-}" ] && setfacl -R -m "u:${SUDO_USER}:rwx" -m "d:u:${SUDO_USER}:rwx" "/var/www/users/${USERNAME}" 2>/dev/null || true
         fi
         ;;
 
@@ -47,6 +48,7 @@ HTML
         chown -R www-data:www-data "/var/www/users/${USERNAME}"
         chmod -R 775 "/var/www/users/${USERNAME}"
         setfacl -R -m u:www-data:rwx -m d:u:www-data:rwx "/var/www/users/${USERNAME}" 2>/dev/null || true
+        [ -n "${SUDO_USER:-}" ] && setfacl -R -m "u:${SUDO_USER}:rwx" -m "d:u:${SUDO_USER}:rwx" "/var/www/users/${USERNAME}" 2>/dev/null || true
 
         cat << VHOST > "/etc/apache2/sites-available/${DOMAIN}.conf"
 <VirtualHost *:80>
