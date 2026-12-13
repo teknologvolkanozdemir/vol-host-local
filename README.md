@@ -50,6 +50,20 @@ Kurulum sonrası arka plan servislerini yapılandırmak ve sistem açılışınd
 
 ---
 
+## Yerel SSL ve Root CA Kök Sertifikasını Tarayıcıya Ekleme
+
+VolHostLocal üzerinden oluşturulan tüm `https://*.vol` sertifikalarının tarayıcı güvenlik uyarısı vermeden doğrudan kilit simgesiyle açılması için kök sertifikayı bir kez tarayıcınıza tanıtmanız yeterlidir:
+
+1. **Kök Sertifikayı İndirin:** `http://volhost.vol/?page=ssl` veya `http://kullanici.vol/?page=ssl` sayfasına girip **Root CA Sertifikasını İndir (`volhostlocal-rootCA.crt`)** düğmesine tıklayın.
+2. **Mozilla Firefox İçin:** **Ayarlar → Gizlilik ve Güvenlik → Sertifikalar → Sertifikaları Göster → Yetkililer (Authorities) → İçe Aktar** yolundan indirdiğiniz `volhostlocal-rootCA.crt` dosyasını seçin ve **"Bu sertifika otoritesine web sitelerini tanımlama konusunda güven"** onay kutusunu işaretleyip **Tamam** deyin.
+3. **Google Chrome ve Sistem Geneli İçin:** Terminal üzerinden kök sertifikayı sistem sertifika deposuna ekleyin:
+
+    sudo cp ~/İndirilenler/volhostlocal-rootCA.crt /usr/local/share/ca-certificates/volhostlocal-rootCA.crt 2>/dev/null || sudo cp ~/Downloads/volhostlocal-rootCA.crt /usr/local/share/ca-certificates/volhostlocal-rootCA.crt && sudo update-ca-certificates
+
+4. **Tarayıcıyı Yeniden Başlatın:** Tarayıcınızı kapatıp açtıktan sonra SSL kurduğunuz tüm `https://*.vol` adreslerine uyarı ekranı olmadan doğrudan erişebilirsiniz.
+
+---
+
 ## Erişim Adresleri ve Varsayılan Bilgiler
 
 Kurulum tamamlandıktan sonra tarayıcınızdan ve SFTP istemcinizden aşağıdaki yerel adreslere erişebilirsiniz:
