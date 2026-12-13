@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../common.php';
+handle_root_ca_download();
 
 $db = get_db();
 $msg = '';
@@ -308,13 +309,13 @@ if ($err) echo '<div class="alert alert-err" role="alert">' . htmlspecialchars($
 if ($adminCount === 0) {
     echo '<section class="card"><h2>İlk Kurulum: Ana Yönetici Hesabı Oluşturma</h2>';
     echo '<p>Sistemi yönetmek için ana yönetici kullanıcı adı ve parolasını belirleyin.</p>';
-    echo '<form method="post"><input type="hidden" name="action" value="setup_admin">';
+    echo '<form method="post" action="/"><input type="hidden" name="action" value="setup_admin">';
     echo '<div class="form-group"><label for="su_user">Yönetici Kullanıcı Adı</label><input id="su_user" type="text" name="username" value="admin" required></div>';
     echo '<div class="form-group"><label for="su_pass">Yönetici Parolası</label><input id="su_pass" type="password" name="password" required></div>';
     echo '<button type="submit">Yönetici Hesabını Kaydet</button></form></section>';
 } elseif (!$currentAdmin) {
     echo '<section class="card"><h2>Yönetici Girişi</h2>';
-    echo '<form method="post"><input type="hidden" name="action" value="login">';
+    echo '<form method="post" action="/"><input type="hidden" name="action" value="login">';
     echo '<div class="form-group"><label for="lg_user">Yönetici Kullanıcı Adı</label><input id="lg_user" type="text" name="username" required></div>';
     echo '<div class="form-group"><label for="lg_pass">Yönetici Parolası</label><input id="lg_pass" type="password" name="password" required></div>';
     echo '<button type="submit">Giriş Yap</button></form></section>';
@@ -421,7 +422,8 @@ if ($adminCount === 0) {
         $targets[] = ['domain' => $as['domain'], 'owner' => 'Kullanıcı: ' . $as['username'], 'is_sys' => false];
     }
 
-    echo '<section class="card"><h2>Yerel SSL Sertifikası Oluştur / Yenile</h2>';
+    echo '<section class="card"><h2>Yerel Kök Sertifika Otoritesi (Root CA)</h2><p>Oluşturulan tüm <code>.vol</code> SSL sertifikaları VolHostLocal Yerel Root CA ile imzalanır. Aşağıdaki kök sertifikayı tarayıcınıza (Yetkililer / Authorities) bir kez eklediğinizde tüm <code>https://*.vol</code> siteleri tarayıcı uyarısı olmadan güvenli kilit simgesiyle açılır.</p><a class="btn-link" href="/?page=ssl&download_root_ca=1">Root CA Sertifikasını İndir (volhostlocal-rootCA.crt)</a></section>
+    <section class="card"><h2>Yerel SSL Sertifikası Oluştur / Yenile</h2>';
     echo '<p>Seçilen alan adı için 10 yıllık (3650 gün) SAN destekli yerel SSL sertifikası üretilir ve Apache 443 sanal konağı otomatik yapılandırılır.</p>';
     echo '<form method="post" action="/?page=ssl"><input type="hidden" name="action" value="issue_ssl">';
     echo '<div class="form-group"><label for="ssl_dom">Alan Adı Seçimi</label><select id="ssl_dom" name="domain">';

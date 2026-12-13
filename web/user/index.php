@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../common.php';
+handle_root_ca_download();
 
 $db = get_db();
 $msg = '';
@@ -269,7 +270,7 @@ if ($err) echo '<div class="alert alert-err" role="alert">' . htmlspecialchars($
 
 if (!$currentUser) {
     echo '<section class="card"><h2>Kullanıcı Girişi</h2>';
-    echo '<form method="post"><input type="hidden" name="action" value="login">';
+    echo '<form method="post" action="/"><input type="hidden" name="action" value="login">';
     echo '<div class="form-group"><label for="ul_user">Kullanıcı Adı</label><input id="ul_user" type="text" name="username" required></div>';
     echo '<div class="form-group"><label for="ul_pass">Parola</label><input id="ul_pass" type="password" name="password" required></div>';
     echo '<button type="submit">Panele Giriş Yap</button></form></section>';
@@ -386,7 +387,8 @@ if (!$currentUser) {
             $certMap[$cr['domain']] = $cr;
         }
 
-        echo '<section class="card"><h2>Web Sitelerim İçin Yerel SSL Sertifikası Oluştur</h2>';
+        echo '<section class="card"><h2>Yerel Kök Sertifika Otoritesi (Root CA)</h2><p>Siteleriniz için oluşturulan SSL sertifikaları VolHostLocal Yerel Root CA ile imzalanır. Kök sertifikayı indirip tarayıcınızın güvenilen yetkililer listesine bir kez eklediğinizde tüm <code>https://*.vol</code> adresleri uyarı vermeden açılır.</p><a class="btn-link" href="/?page=ssl&download_root_ca=1">Root CA Sertifikasını İndir (volhostlocal-rootCA.crt)</a></section>
+        <section class="card"><h2>Web Sitelerim İçin Yerel SSL Sertifikası Oluştur</h2>';
         if (empty($userSites)) {
             echo '<p>SSL sertifikası oluşturmak için önce <strong>Web Siteleri</strong> sekmesinden en az bir alan adı ekleyiniz.</p>';
         } else {

@@ -1,5 +1,14 @@
 <?php
-session_start();
+session_set_cookie_params([
+    'lifetime' => 0,
+    'path' => '/',
+    'secure' => false,
+    'httponly' => true,
+    'samesite' => 'Lax'
+]);
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
 
 define('DB_PATH', '/var/lib/volhostlocal/volhostlocal.db');
 define('SSL_BASE_DIR', '/etc/volhostlocal/ssl');
@@ -39,6 +48,22 @@ function run_helper(string $action, string $p1 = '', string $p2 = '', string $p3
     );
     exec($cmd, $out, $code);
     return $code === 0;
+}
+
+function handle_root_ca_download(): void {
+    if (isset($_GET['download_root_ca'])) {
+        $caFile = SSL_BASE_DIR . '/rootCA.pem';
+        if (!is_readable($caFile)) {
+            run_helper('init-ca');
+        }
+        if (is_readable($caFile)) {
+            header('Content-Type: application/x-x509-ca-cert');
+            header('Content-Disposition: attachment; filename="volhostlocal-rootCA.crt"');
+            header('Content-Length: ' . filesize($caFile));
+            readfile($caFile);
+            exit;
+        }
+    }
 }
 
 function get_ssl_info(string $domain): array {
@@ -148,8 +173,8 @@ function render_header(string $title, string $subtitle, array $nav = [], string 
         input[type="text"], input[type="password"], input[type="number"], select, textarea { width: 100%; max-width: 520px; padding: 10px; border: 1px solid #94a3b8; border-radius: 6px; font-size: 1rem; box-sizing: border-box; font-family: inherit; }
         textarea { min-height: 110px; resize: vertical; }
         input:focus, select:focus, textarea:focus, button:focus { outline: 3px solid #0284c7; outline-offset: 1px; }
-        button { background: #0284c7; color: #ffffff; border: none; padding: 10px 18px; border-radius: 6px; font-size: 0.95rem; font-weight: 600; cursor: pointer; }
-        button:hover { background: #0369a1; }
+        button, .btn-link { display: inline-block; background: #0284c7; color: #ffffff; border: none; padding: 10px 18px; border-radius: 6px; font-size: 0.95rem; font-weight: 600; cursor: pointer; text-decoration: none; }
+        button:hover, .btn-link:hover { background: #0369a1; }
         button.danger { background: #dc2626; }
         button.danger:hover { background: #b91c1c; }
         button.secondary { background: #475569; }

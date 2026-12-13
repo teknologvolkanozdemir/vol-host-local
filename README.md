@@ -2,14 +2,14 @@
 
 **VolHostLocal**, 64-bit Raspberry Pi OS (Debian Trixie / Bookworm tabanlı ARM64 sistemler) üzerinde yerel web geliştirme ve sunucu simülasyonu için tasarlanmış, açık kaynaklı yerel hosting ve e-posta kontrol panelidir.
 
-Tek bir `.deb` paketi kurulumuyla Apache, PHP, MariaDB, phpMyAdmin, Postfix, Dovecot, Roundcube Webmail ve yerel SSL altyapısını otomatik olarak yapılandırır; yerel alan adları, HTTPS desteği, çok kullanıcılı kontrol paneli ve yerel e-posta trafiği için sıfır el müdahalesiyle tam teşekküllü bir geliştirme ortamı sunar.
+Tek bir `.deb` paketi kurulumuyla Apache, PHP, MariaDB, phpMyAdmin, Postfix, Dovecot, Roundcube Webmail ve yerel Root CA destekli SSL altyapısını otomatik olarak yapılandırır; yerel alan adları, HTTPS desteği, çok kullanıcılı kontrol paneli ve yerel e-posta trafiği için sıfır el müdahalesiyle tam teşekküllü bir geliştirme ortamı sunar.
 
 ---
 
 ## Temel Özellikler
 
 * **Çok Kullanıcılı ve Sekmeli Kontrol Paneli (`http://volhost.vol` ve `http://kullanici.vol`):** Sistem yöneticisi ve kullanıcı hesapları oluşturma, yönetici kullanıcı adı/parolasını güncelleme, kullanıcı hesaplarını ve kotalarını düzenleme.
-* **Yerel SSL Sertifika Yönetimi (`/?page=ssl`):** Hem ana yönetim panelinde hem de kullanıcı kontrol panelinde seçilen `.vol` alan adları ve sistem panelleri için 10 yıllık (3650 gün) SAN destekli yerel SSL sertifikası üretme, Apache `*:443` sanal konak otomasyonu, isteğe bağlı `HTTP -> HTTPS` zorunlu yönlendirme ve sertifika (PEM) görüntüleme/kaldırma.
+* **Yerel Kök Sertifika Otoritesi (Root CA) ve SSL Yönetimi (`/?page=ssl`):** Sunucuda otomatik oluşturulan `VolHostLocal Yerel Root CA` ile hem sistem panellerini hem de tüm kullanıcı `.vol` alan adlarını 10 yıllık (3650 gün) SAN destekli sertifikalarla imzalama, Apache `*:443` sanal konak otomasyonu, isteğe bağlı `HTTP -> HTTPS` zorunlu yönlendirme, tam HTTPS oturum uyumu ve tek tıkla `volhostlocal-rootCA.crt` kök sertifikası indirme.
 * **Sınırsız Kaynak Kotaları:** Web sitesi ve e-posta oluşturma kotalarında `0` değeri ile sınırsız kullanım desteği; sınırsız MariaDB veritabanı oluşturma.
 * **Canlı Sistem ve Sunucu Bilgileri:** İşlemci (CPU) modeli ve çekirdek sayısı, anlık CPU sıcaklığı, bellek (RAM) ve disk kullanımı, çalışma süresi (uptime), sistem yükü (load), yerel IP adresleri ve servis (`Apache2`, `MariaDB`, `Postfix`, `Dovecot`) durumlarının anlık takibi.
 * **Yönetici Notları:** Sunucu bakım kayıtları ve proje notlarının eklenip düzenlenebildiği SQLite tabanlı not yönetimi modülü.
@@ -33,12 +33,12 @@ Tek bir `.deb` paketi kurulumuyla Apache, PHP, MariaDB, phpMyAdmin, Postfix, Dov
 
 ### 1. Paketi İndirin ve Kurun
 
-GitHub Releases sayfasından en güncel `v1.0.4` paketini indirip bağımlılıklarıyla birlikte kurun:
+GitHub Releases sayfasından en güncel `v1.0.5` paketini indirip bağımlılıklarıyla birlikte kurun:
 
-    wget -O /tmp/volhostlocal_1.0.4_all.deb https://github.com/teknologvolkanozdemir/vol-host-local/releases/download/v1.0.4/volhostlocal_1.0.4_all.deb
+    wget -O /tmp/volhostlocal_1.0.5_all.deb https://github.com/teknologvolkanozdemir/vol-host-local/releases/download/v1.0.5/volhostlocal_1.0.5_all.deb
     sudo apt update
-    sudo DEBIAN_FRONTEND=noninteractive apt install -y /tmp/volhostlocal_1.0.4_all.deb
-    rm -f /tmp/volhostlocal_1.0.4_all.deb
+    sudo DEBIAN_FRONTEND=noninteractive apt install -y /tmp/volhostlocal_1.0.5_all.deb
+    rm -f /tmp/volhostlocal_1.0.5_all.deb
 
 ### 2. Servisleri Başlatın ve Otomatik Başlatmayı Etkinleştirin
 
@@ -56,7 +56,7 @@ Kurulum tamamlandıktan sonra tarayıcınızdan ve SFTP istemcinizden aşağıda
 
 | Hizmet | Yerel Adres / Yol | Varsayılan Erişim / Açıklama |
 | :--- | :--- | :--- |
-| **Ana Yönetim Paneli** | `http://volhost.vol` / `https://volhost.vol` | İlk girişte belirlenen yönetici hesabı ile sistem, kullanıcı ve SSL yönetimi |
+| **Ana Yönetim Paneli** | `http://volhost.vol` / `https://volhost.vol` | İlk girişte belirlenen yönetici hesabı ile sistem, kullanıcı, Root CA ve SSL yönetimi |
 | **Kullanıcı Kontrol Paneli** | `http://kullanici.vol` / `https://kullanici.vol` | Alan adı, veritabanı, e-posta hesabı, SSL ve profil yönetimi |
 | **Webmail (Roundcube)** | `http://webmail.vol` / `https://webmail.vol` | Oluşturulan `ornek@alanadi.vol` hesapları ile web posta erişimi |
 | **phpMyAdmin** | `http://phpmyadmin.vol` / `https://phpmyadmin.vol` | Ana giriş: Kullanıcı adı `root` / Şifre `root` (veya kullanıcı veritabanı bilgileri) |

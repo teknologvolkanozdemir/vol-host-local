@@ -7,6 +7,20 @@ PARAM2="$3"
 PARAM3="$4"
 
 SSL_DIR="/etc/volhostlocal/ssl"
+ROOT_CA_KEY="${SSL_DIR}/rootCA.key"
+ROOT_CA_PEM="${SSL_DIR}/rootCA.pem"
+
+ensure_root_ca() {
+    mkdir -p "${SSL_DIR}"
+    if [ ! -f "${ROOT_CA_KEY}" ] || [ ! -f "${ROOT_CA_PEM}" ]; then
+        openssl genrsa -out "${ROOT_CA_KEY}" 4096 >/dev/null 2>&1
+        openssl req -x509 -new -nodes -key "${ROOT_CA_KEY}" -sha256 -days 3650 \
+            -out "${ROOT_CA_PEM}" \
+            -subj "/C=TR/ST=Malatya/L=Yesilyurt/O=VolHostLocal/CN=VolHostLocal Yerel Root CA" >/dev/null 2>&1
+        chmod 600 "${ROOT_CA_KEY}"
+        chmod 644 "${ROOT_CA_PEM}"
+    fi
+}
 
 enable_ssl_module() {
     if command -v a2enmod >/dev/null 2>&1; then
@@ -35,6 +49,7 @@ VHOST
     ServerName ${DOMAIN}
     ServerAlias www.${DOMAIN}
     DocumentRoot ${DOC_ROOT}
+    DirectoryIndex index.php index.html
     <Directory ${DOC_ROOT}>
         Options Indexes FollowSymLinks
         AllowOverride All
@@ -52,6 +67,7 @@ VHOST
     ServerName ${DOMAIN}
     ServerAlias www.${DOMAIN}
     DocumentRoot ${DOC_ROOT}
+    DirectoryIndex index.php index.html
     SSLEngine on
     SSLCertificateFile ${SSL_DIR}/${DOMAIN}/cert.pem
     SSLCertificateKeyFile ${SSL_DIR}/${DOMAIN}/privkey.pem
@@ -95,6 +111,10 @@ resolve_docroot() {
 }
 
 case "$ACTION" in
+    init-ca)
+        ensure_root_ca
+        ;;
+
     fix-perms)
         USERNAME=$(printf "%s" "$PARAM1" | tr -cd "a-zA-Z0-9_-")
         if [ -d "/var/www/users/${USERNAME}" ]; then
@@ -167,12 +187,31 @@ HTML
         [ -z "$DOC_ROOT" ] && exit 1
 
         enable_ssl_module
+        ensure_root_ca
         mkdir -p "${SSL_DIR}/${DOMAIN}"
-        openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
+
+        cat << EXT > "${SSL_DIR}/${DOMAIN}/ext.cnf"
+authorityKeyIdentifier=keyid,issuer
+basicConstraints=CA:FALSE
+keyUsage = digitalSignature, nonRepudiation, keyEncipherment, dataEncipherment
+subjectAltName = @alt_names
+
+[alt_names]
+DNS.1 = ${DOMAIN}
+DNS.2 = www.${DOMAIN}
+EXT
+
+        openssl req -new -nodes -newkey rsa:2048 \
             -keyout "${SSL_DIR}/${DOMAIN}/privkey.pem" \
-            -out "${SSL_DIR}/${DOMAIN}/cert.pem" \
-            -subj "/C=TR/ST=Malatya/L=Yesilyurt/O=VolHostLocal/CN=${DOMAIN}" \
-            -addext "subjectAltName=DNS:${DOMAIN},DNS:www.${DOMAIN}" >/dev/null 2>&1
+            -out "${SSL_DIR}/${DOMAIN}/req.csr" \
+            -subj "/C=TR/ST=Malatya/L=Yesilyurt/O=VolHostLocal/CN=${DOMAIN}" >/dev/null 2>&1
+
+        openssl x509 -req -in "${SSL_DIR}/${DOMAIN}/req.csr" \
+            -CA "${ROOT_CA_PEM}" -CAkey "${ROOT_CA_KEY}" -CAcreateserial \
+            -out "${SSL_DIR}/${DOMAIN}/cert.pem" -days 3650 -sha256 \
+            -extfile "${SSL_DIR}/${DOMAIN}/ext.cnf" >/dev/null 2>&1
+
+        rm -f "${SSL_DIR}/${DOMAIN}/req.csr" "${SSL_DIR}/${DOMAIN}/ext.cnf"
         chmod 600 "${SSL_DIR}/${DOMAIN}/privkey.pem"
         chmod 644 "${SSL_DIR}/${DOMAIN}/cert.pem"
 
@@ -181,6 +220,7 @@ HTML
 <VirtualHost *:443>
     ServerName ${DOMAIN}
     DocumentRoot ${DOC_ROOT}
+    DirectoryIndex index.php index.html
     SSLEngine on
     SSLCertificateFile ${SSL_DIR}/${DOMAIN}/cert.pem
     SSLCertificateKeyFile ${SSL_DIR}/${DOMAIN}/privkey.pem
