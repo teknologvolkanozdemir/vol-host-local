@@ -2,6 +2,7 @@
 session_start();
 
 define('DB_PATH', '/var/lib/volhostlocal/volhostlocal.db');
+define('SSL_BASE_DIR', '/etc/volhostlocal/ssl');
 
 function get_db(): PDO {
     $pdo = new PDO('sqlite:' . DB_PATH);
@@ -9,6 +10,7 @@ function get_db(): PDO {
     $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
     $pdo->exec('CREATE TABLE IF NOT EXISTS admin_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, content TEXT NOT NULL, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS user_databases (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, db_name TEXT NOT NULL UNIQUE, db_user TEXT NOT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)');
+    $pdo->exec('CREATE TABLE IF NOT EXISTS ssl_certs (id INTEGER PRIMARY KEY AUTOINCREMENT, domain TEXT NOT NULL UNIQUE, force_https INTEGER NOT NULL DEFAULT 0, issued_at DATETIME DEFAULT CURRENT_TIMESTAMP)');
     return $pdo;
 }
 
@@ -24,7 +26,7 @@ function verify_pbkdf2(string $password, string $stored): bool {
 function hash_pbkdf2_str(string $password): string {
     $salt = bin2hex(random_bytes(16));
     $calc = hash_pbkdf2('sha256', $password, $salt, 120000);
-    return "pbkdf2_sha256\${$salt}\${$calc}";
+    return 'pbkdf2_sha256$' . $salt . '$' . $calc;
 }
 
 function run_helper(string $action, string $p1 = '', string $p2 = '', string $p3 = ''): bool {
@@ -37,6 +39,17 @@ function run_helper(string $action, string $p1 = '', string $p2 = '', string $p3
     );
     exec($cmd, $out, $code);
     return $code === 0;
+}
+
+function get_ssl_info(string $domain): array {
+    $certFile = SSL_BASE_DIR . '/' . $domain . '/cert.pem';
+    if (!is_readable($certFile)) {
+        return ['active' => false, 'valid_to' => '-', 'pem' => ''];
+    }
+    $pem = (string)file_get_contents($certFile);
+    $parsed = @openssl_x509_parse($pem);
+    $validTo = isset($parsed['validTo_time_t']) ? date('d.m.Y H:i', (int)$parsed['validTo_time_t']) : 'Aktif (10 Yıl)';
+    return ['active' => true, 'valid_to' => $validTo, 'pem' => $pem];
 }
 
 function get_server_telemetry(): array {
@@ -120,7 +133,7 @@ function render_header(string $title, string $subtitle, array $nav = [], string 
     echo '<title>' . htmlspecialchars($title) . '</title>';
     echo '<style>
         body { font-family: system-ui, -apple-system, sans-serif; background: #f1f5f9; color: #0f172a; margin: 0; padding: 24px; line-height: 1.5; }
-        .container { max-width: 1060px; margin: 0 auto; }
+        .container { max-width: 1080px; margin: 0 auto; }
         .banner { background: #0f172a; color: #ffffff; padding: 22px 26px; border-radius: 8px; margin-bottom: 18px; }
         .banner h1 { margin: 0 0 6px 0; font-size: 1.45rem; }
         .banner p { margin: 0; color: #cbd5e1; font-size: 0.95rem; }
@@ -139,6 +152,8 @@ function render_header(string $title, string $subtitle, array $nav = [], string 
         button:hover { background: #0369a1; }
         button.danger { background: #dc2626; }
         button.danger:hover { background: #b91c1c; }
+        button.secondary { background: #475569; }
+        button.secondary:hover { background: #334155; }
         table { width: 100%; border-collapse: collapse; margin-top: 10px; }
         th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #e2e8f0; vertical-align: middle; }
         th { background: #f8fafc; font-weight: 700; }
@@ -152,6 +167,8 @@ function render_header(string $title, string $subtitle, array $nav = [], string 
         .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
         .stat-box { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 14px 16px; }
         .stat-box strong { display: block; font-size: 1.2rem; margin-top: 4px; color: #0284c7; }
+        .badge-ok { display: inline-block; background: #dcfce7; color: #166534; padding: 3px 8px; border-radius: 4px; font-size: 0.85rem; font-weight: 700; }
+        .badge-off { display: inline-block; background: #e2e8f0; color: #475569; padding: 3px 8px; border-radius: 4px; font-size: 0.85rem; font-weight: 700; }
     </style></head><body><main class="container">';
     echo '<header class="banner"><h1>' . htmlspecialchars($title) . '</h1><p>' . htmlspecialchars($subtitle) . '</p></header>';
     if (!empty($nav)) {

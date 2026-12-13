@@ -34,7 +34,7 @@ if (!empty($_SESSION['volhost_user_id'])) {
 }
 
 $page = $_GET['page'] ?? 'dashboard';
-$allowedPages = ['dashboard', 'sites', 'databases', 'emails', 'profile'];
+$allowedPages = ['dashboard', 'sites', 'databases', 'emails', 'ssl', 'profile'];
 if (!in_array($page, $allowedPages, true)) {
     $page = 'dashboard';
 }
@@ -95,6 +95,7 @@ if ($currentUser && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $siteRow = $sStmt->fetch();
         if ($siteRow) {
             run_helper('delete-site', $siteRow['domain'], $currentUser['username']);
+            $db->prepare('DELETE FROM ssl_certs WHERE domain = ?')->execute([$siteRow['domain']]);
             $db->prepare('DELETE FROM mailboxes WHERE site_id = ?')->execute([$sid]);
             $db->prepare('DELETE FROM sites WHERE id = ?')->execute([$sid]);
             run_helper('sync-mail');
@@ -104,6 +105,46 @@ if ($currentUser && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $page = 'sites';
         run_helper('fix-perms', $currentUser['username']);
         $msg = 'Web sitelerinize ait tüm dosya ve dizin izinleri onarıldı.';
+    } elseif ($action === 'issue_ssl') {
+        $page = 'ssl';
+        $sid = (int)($_POST['site_id'] ?? 0);
+        $forceHttps = !empty($_POST['force_https']) ? 1 : 0;
+        $sStmt = $db->prepare('SELECT * FROM sites WHERE id = ? AND user_id = ?');
+        $sStmt->execute([$sid, $uid]);
+        $siteRow = $sStmt->fetch();
+        if (!$siteRow) {
+            $err = 'Geçerli bir web sitesi seçiniz.';
+        } else {
+            $dom = $siteRow['domain'];
+            if (run_helper('issue-ssl', $dom, (string)$forceHttps)) {
+                $db->prepare('INSERT OR REPLACE INTO ssl_certs (domain, force_https, issued_at) VALUES (?, ?, CURRENT_TIMESTAMP)')->execute([$dom, $forceHttps]);
+                $msg = "{$dom} alan adı için yerel SSL sertifikası oluşturuldu ve HTTPS etkinleştirildi.";
+            } else {
+                $err = 'SSL sertifikası oluşturulurken hata meydana geldi.';
+            }
+        }
+    } elseif ($action === 'toggle_ssl_redirect') {
+        $page = 'ssl';
+        $sid = (int)($_POST['site_id'] ?? 0);
+        $forceHttps = !empty($_POST['force_https']) ? 1 : 0;
+        $sStmt = $db->prepare('SELECT * FROM sites WHERE id = ? AND user_id = ?');
+        $sStmt->execute([$sid, $uid]);
+        $siteRow = $sStmt->fetch();
+        if ($siteRow && run_helper('toggle-ssl-redirect', $siteRow['domain'], (string)$forceHttps)) {
+            $db->prepare('UPDATE ssl_certs SET force_https = ? WHERE domain = ?')->execute([$forceHttps, $siteRow['domain']]);
+            $msg = "{$siteRow['domain']} için HTTPS yönlendirme ayarı güncellendi.";
+        }
+    } elseif ($action === 'remove_ssl') {
+        $page = 'ssl';
+        $sid = (int)($_POST['site_id'] ?? 0);
+        $sStmt = $db->prepare('SELECT * FROM sites WHERE id = ? AND user_id = ?');
+        $sStmt->execute([$sid, $uid]);
+        $siteRow = $sStmt->fetch();
+        if ($siteRow) {
+            run_helper('remove-ssl', $siteRow['domain']);
+            $db->prepare('DELETE FROM ssl_certs WHERE domain = ?')->execute([$siteRow['domain']]);
+            $msg = "{$siteRow['domain']} alan adının SSL sertifikası kaldırıldı.";
+        }
     } elseif ($action === 'create_db') {
         $page = 'databases';
         $dbName = strtolower(preg_replace('/[^a-z0-9_]/', '', $_POST['db_name'] ?? ''));
@@ -214,13 +255,14 @@ $nav = $currentUser ? [
     'Web Siteleri' => '/?page=sites',
     'Veritabanları' => '/?page=databases',
     'E-Posta' => '/?page=emails',
+    'SSL Yönetimi' => '/?page=ssl',
     'Profilim' => '/?page=profile',
     'phpMyAdmin' => 'http://phpmyadmin.vol',
     'Webmail' => 'http://webmail.vol',
     'Oturumu Kapat' => '/?logout=1'
 ] : [];
 
-render_header('VolHostLocal Kullanıcı Kontrol Paneli', 'Web Sitesi, Veritabanı ve Yerel E-Posta Yönetimi', $nav, '/?page=' . $page);
+render_header('VolHostLocal Kullanıcı Kontrol Paneli', 'Web Sitesi, Veritabanı, SSL ve Yerel E-Posta Yönetimi', $nav, '/?page=' . $page);
 
 if ($msg) echo '<div class="alert alert-ok" role="status">' . htmlspecialchars($msg) . '</div>';
 if ($err) echo '<div class="alert alert-err" role="alert">' . htmlspecialchars($err) . '</div>';
@@ -266,8 +308,10 @@ if (!$currentUser) {
         } else {
             echo '<table><thead><tr><th>Alan Adı</th><th>Kök Dizin</th><th>İşlem</th></tr></thead><tbody>';
             foreach ($userSites as $s) {
+                $sInfo = get_ssl_info($s['domain']);
+                $proto = $sInfo['active'] ? 'https://' : 'http://';
                 echo '<tr>';
-                echo '<td><a href="http://' . htmlspecialchars($s['domain']) . '" target="_blank">' . htmlspecialchars($s['domain']) . '</a></td>';
+                echo '<td><a href="' . $proto . htmlspecialchars($s['domain']) . '" target="_blank">' . htmlspecialchars($s['domain']) . '</a>' . ($sInfo['active'] ? ' <span class="badge-ok">SSL</span>' : '') . '</td>';
                 echo '<td><code>' . htmlspecialchars($s['doc_root']) . '</code></td>';
                 echo '<td><form method="post" action="/?page=sites" style="display:inline;"><input type="hidden" name="action" value="delete_site"><input type="hidden" name="site_id" value="' . (int)$s['id'] . '"><button type="submit" class="danger">Siteyi Sil</button></form></td>';
                 echo '</tr>';
@@ -335,6 +379,83 @@ if (!$currentUser) {
             echo '</tbody></table>';
         }
         echo '</section>';
+    } elseif ($page === 'ssl') {
+        $certRows = $db->query('SELECT * FROM ssl_certs')->fetchAll();
+        $certMap = [];
+        foreach ($certRows as $cr) {
+            $certMap[$cr['domain']] = $cr;
+        }
+
+        echo '<section class="card"><h2>Web Sitelerim İçin Yerel SSL Sertifikası Oluştur</h2>';
+        if (empty($userSites)) {
+            echo '<p>SSL sertifikası oluşturmak için önce <strong>Web Siteleri</strong> sekmesinden en az bir alan adı ekleyiniz.</p>';
+        } else {
+            echo '<form method="post" action="/?page=ssl"><input type="hidden" name="action" value="issue_ssl">';
+            echo '<div class="form-group"><label for="usl_site">Alan Adı Seçimi</label><select id="usl_site" name="site_id">';
+            foreach ($userSites as $s) {
+                echo '<option value="' . (int)$s['id'] . '">' . htmlspecialchars($s['domain']) . '</option>';
+            }
+            echo '</select></div>';
+            echo '<div class="form-group"><label><input type="checkbox" name="force_https" value="1"> HTTP isteklerini otomatik olarak HTTPS adresine yönlendir</label></div>';
+            echo '<button type="submit">SSL Sertifikası Oluştur / Yenile</button></form>';
+        }
+        echo '</section>';
+
+        echo '<section class="card"><h2>Alan Adlarım ve SSL Durumu</h2>';
+        if (empty($userSites)) {
+            echo '<p>Kayıtlı alan adı bulunmamaktadır.</p>';
+        } else {
+            echo '<table><thead><tr><th>Alan Adı</th><th>SSL Durumu</th><th>HTTPS Yönlendirme</th><th>İşlemler</th></tr></thead><tbody>';
+            foreach ($userSites as $s) {
+                $sid = (int)$s['id'];
+                $dom = $s['domain'];
+                $info = get_ssl_info($dom);
+                $force = isset($certMap[$dom]) ? (int)$certMap[$dom]['force_https'] : 0;
+                echo '<tr>';
+                if ($info['active']) {
+                    echo '<td><a href="https://' . htmlspecialchars($dom) . '" target="_blank"><strong>https://' . htmlspecialchars($dom) . '</strong></a></td>';
+                } else {
+                    echo '<td>' . htmlspecialchars($dom) . '</td>';
+                }
+                if ($info['active']) {
+                    echo '<td><span class="badge-ok">Aktif</span><br><small>Bitiş: ' . htmlspecialchars($info['valid_to']) . '</small></td>';
+                } else {
+                    echo '<td><span class="badge-off">Sertifika Yok</span></td>';
+                }
+                echo '<td>';
+                if ($info['active']) {
+                    $nextForce = $force === 1 ? 0 : 1;
+                    $btnTxt = $force === 1 ? 'Yönlendirmeyi Kapat' : 'HTTPS Zorla';
+                    echo '<form method="post" action="/?page=ssl" style="display:inline;"><input type="hidden" name="action" value="toggle_ssl_redirect"><input type="hidden" name="site_id" value="' . $sid . '"><input type="hidden" name="force_https" value="' . $nextForce . '"><button type="submit" class="secondary">' . $btnTxt . '</button></form>';
+                } else {
+                    echo '-';
+                }
+                echo '</td>';
+                echo '<td><div class="inline-form">';
+                echo '<form method="post" action="/?page=ssl"><input type="hidden" name="action" value="issue_ssl"><input type="hidden" name="site_id" value="' . $sid . '"><input type="hidden" name="force_https" value="' . $force . '"><button type="submit">' . ($info['active'] ? 'Yenile' : 'SSL Kur') . '</button></form>';
+                if ($info['active']) {
+                    echo '<a href="/?page=ssl&view_cert=' . $sid . '" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:6px;text-decoration:none;color:#0f172a;font-weight:600;font-size:0.9rem;">CRT Gör</a>';
+                    echo '<form method="post" action="/?page=ssl"><input type="hidden" name="action" value="remove_ssl"><input type="hidden" name="site_id" value="' . $sid . '"><button type="submit" class="danger">Kaldır</button></form>';
+                }
+                echo '</div></td></tr>';
+            }
+            echo '</tbody></table>';
+        }
+        echo '</section>';
+
+        if (!empty($_GET['view_cert'])) {
+            $vSid = (int)$_GET['view_cert'];
+            foreach ($userSites as $s) {
+                if ((int)$s['id'] === $vSid) {
+                    $vInfo = get_ssl_info($s['domain']);
+                    if ($vInfo['active']) {
+                        echo '<section class="card"><h2>Sertifika Dosyası (PEM): ' . htmlspecialchars($s['domain']) . '</h2>';
+                        echo '<textarea readonly aria-label="SSL Sertifika PEM İçeriği">' . htmlspecialchars($vInfo['pem']) . '</textarea></section>';
+                    }
+                    break;
+                }
+            }
+        }
     } elseif ($page === 'profile') {
         echo '<section class="card"><h2>Kullanıcı Profil Bilgileri (' . htmlspecialchars($currentUser['username']) . ')</h2>';
         echo '<form method="post" action="/?page=profile"><input type="hidden" name="action" value="update_profile">';

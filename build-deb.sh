@@ -36,11 +36,11 @@ DESKTOP
 
 cat << 'CONTROL' > "$PKG_DIR/DEBIAN/control"
 Package: volhostlocal
-Version: 1.0.3
+Version: 1.0.4
 Section: web
 Priority: optional
 Architecture: all
-Depends: python3, python3-gi, gir1.2-gtk-3.0, apache2, mariadb-server, php, php-mysql, php-sqlite3, php-mbstring, php-xml, php-curl, php-zip, php-intl, phpmyadmin, postfix, dovecot-core, dovecot-imapd, roundcube, roundcube-sqlite3, sqlite3, pkexec
+Depends: python3, python3-gi, gir1.2-gtk-3.0, apache2, mariadb-server, php, php-mysql, php-sqlite3, php-mbstring, php-xml, php-curl, php-zip, php-intl, phpmyadmin, postfix, dovecot-core, dovecot-imapd, roundcube, roundcube-sqlite3, sqlite3, openssl, pkexec
 Maintainer: Volkan Ozdemir <info@volkan-ozdemir.com.tr>
 Description: Raspberry Pi OS icin cok kullanicili, kota yonetimli ve Roundcube webmail destekli yerel hosting kontrol paneli.
 CONTROL
@@ -53,6 +53,6 @@ exit 0
 POSTINST
 chmod 755 "$PKG_DIR/DEBIAN/postinst"
 
-dpkg-deb --build "$PKG_DIR" volhostlocal_1.0.3_all.deb
+dpkg-deb --build "$PKG_DIR" volhostlocal_1.0.4_all.deb
 rm -rf "$PKG_DIR"
-echo "Paket olusturuldu: volhostlocal_1.0.3_all.deb"
+echo "Paket olusturuldu: volhostlocal_1.0.4_all.deb"
