@@ -8,14 +8,15 @@ Tek bir `.deb` paketi kurulumuyla Apache, PHP, MariaDB, phpMyAdmin, Postfix, Dov
 
 ## Temel Özellikler
 
-* **Çok Kullanıcılı Kontrol Paneli (`http://volhost.vol`):** Sistem yöneticisi veya geliştirici hesapları oluşturma, yönetme ve her kullanıcıya özel kontrol paneli (`http://kullanici.vol`) atama.
+* **Çok Kullanıcılı Kontrol Paneli (`http://volhost.vol` ve `http://kullanici.vol`):** Sistem yöneticisi ve kullanıcı hesapları oluşturma, yönetici kullanıcı adı/parolasını güncelleme, kullanıcı hesaplarını ve kotalarını düzenleme.
+* **Sınırsız Kaynak Kotaları:** Web sitesi ve e-posta oluşturma kotalarında `0` değeri ile sınırsız kullanım desteği; sınırsız MariaDB veritabanı oluşturma.
+* **Canlı Sistem ve Sunucu Bilgileri:** İşlemci (CPU) modeli ve çekirdek sayısı, anlık CPU sıcaklığı, bellek (RAM) ve disk kullanımı, çalışma süresi (uptime), sistem yükü (load), yerel IP adresleri ve servis (Apache2, MariaDB, Postfix, Dovecot) durumlarının anlık takibi.
+* **Yönetici Notları:** Sunucu bakım kayıtları ve proje notlarının eklenip düzenlenebildiği SQLite tabanlı not yönetimi modülü.
 * **Otomatik Yerel Alan Adı ve Sanal Konak (VirtualHost) Yönetimi:** `/etc/hosts` ve Apache sanal konak yapılandırmalarını otomatik oluşturarak `.vol` uzantılı yerel alan adlarını anında yayına alma.
-* **Tam Teşekküllü LAMP Yığını:** Apache HTTP Sunucusu, PHP ve MariaDB veritabanı sunucusu entegrasyonu.
-* **Veritabanı ve phpMyAdmin Yönetimi (`http://phpmyadmin.vol`):** Panel üzerinden kullanıcıya özel MariaDB veritabanı ve veritabanı kullanıcısı oluşturma, yetkilendirme ve tek tıkla phpMyAdmin erişimi.
-* **Yerel E-Posta Sunucusu (Postfix + Dovecot):** Açılan yerel alan adlarına bağlı sınırsız e-posta hesabı (`ornek@alanadi.vol`) oluşturma, parola güncelleme ve otomatik sanal posta kutusu (`Maildir`) yönlendirmesi.
-* **Entegre Webmail İstemcisi (`http://webmail.vol`):** Roundcube Webmail ile tarayıcı üzerinden yerel e-posta hesaplarına giriş yapma, yerel hesaplar arasında anlık e-posta gönderip alma.
-* **Sistem Tepsisi ve Otomatik Başlatma:** Masaüstü ortamında sistem tepsisi (tray) üzerinden hızlı erişim, servis durumu takibi ve açılışta otomatik başlama desteği.
-* **Erişilebilir Arayüz:** Ekran okuyucu (Orca) uyumlu, sade ve kurumsal web tabanlı yönetim arayüzü.
+* **Doğrudan Dosya Sistemi Desteği:** PHP ortamında otomatik `FS_METHOD = direct` yapılandırması ve `2775` dizin izinleriyle WordPress ve benzeri yazılımların FTP bilgisi istemeden dil paketi ve çekirdek güncellemesi yapabilmesi.
+* **Veritabanı ve phpMyAdmin Yönetimi (`http://phpmyadmin.vol`):** Panel üzerinden kullanıcıya özel MariaDB veritabanı ve veritabanı kullanıcısı oluşturma, parola güncelleme ve tek tıkla phpMyAdmin erişimi.
+* **Yerel E-Posta Sunucusu (Postfix + Dovecot) ve Webmail (`http://webmail.vol`):** Açılan yerel alan adlarına bağlı e-posta hesabı (`ornek@alanadi.vol`) oluşturma, parola güncelleme, otomatik sanal posta kutusu (`Maildir`) yönlendirmesi ve Roundcube Webmail ile anlık e-posta alışverişi.
+* **Sistem Tepsisi ve Erişilebilir Arayüz:** Masaüstü sistem tepsisi (tray) üzerinden hızlı erişim, açılışta otomatik başlama desteği ve ekran okuyucu (Orca) uyumlu sade kurumsal web arayüzü.
 
 ---
 
@@ -33,22 +34,18 @@ Tek bir `.deb` paketi kurulumuyla Apache, PHP, MariaDB, phpMyAdmin, Postfix, Dov
 
 GitHub Releases sayfasından en güncel `v1.0.3` paketini indirip bağımlılıklarıyla birlikte kurun:
 
-```bash
-wget -O /tmp/volhostlocal_1.0.3_all.deb [https://github.com/teknologvolkanozdemir/vol-host-local/releases/download/v1.0.3/volhostlocal_1.0.3_all.deb](https://github.com/teknologvolkanozdemir/vol-host-local/releases/download/v1.0.3/volhostlocal_1.0.3_all.deb)
-sudo apt update
-sudo DEBIAN_FRONTEND=noninteractive apt install -y /tmp/volhostlocal_1.0.3_all.deb
-rm -f /tmp/volhostlocal_1.0.3_all.deb
-```
+    wget -O /tmp/volhostlocal_1.0.3_all.deb https://github.com/teknologvolkanozdemir/vol-host-local/releases/download/v1.0.3/volhostlocal_1.0.3_all.deb
+    sudo apt update
+    sudo DEBIAN_FRONTEND=noninteractive apt install -y /tmp/volhostlocal_1.0.3_all.deb
+    rm -f /tmp/volhostlocal_1.0.3_all.deb
 
 ### 2. Servisleri Başlatın ve Otomatik Başlatmayı Etkinleştirin
 
 Kurulum sonrası arka plan servislerini yapılandırmak ve sistem açılışında otomatik başlatmak için aşağıdaki komutları çalıştırın:
 
-```bash
-sudo /usr/share/volhostlocal/scripts/setup-services.sh
-mkdir -p ~/.config/autostart
-cp /usr/share/applications/volhostlocal.desktop ~/.config/autostart/volhostlocal.desktop
-```
+    sudo /usr/share/volhostlocal/scripts/setup-services.sh
+    mkdir -p ~/.config/autostart
+    cp /usr/share/applications/volhostlocal.desktop ~/.config/autostart/volhostlocal.desktop
 
 ---
 
@@ -58,8 +55,8 @@ Kurulum tamamlandıktan sonra tarayıcınızdan aşağıdaki yerel adreslere eri
 
 | Hizmet | Yerel Adres | Açıklama |
 | :--- | :--- | :--- |
-| **Ana Yönetim Paneli** | `http://volhost.vol` | Yönetici girişi ve kullanıcı hesabı oluşturma |
-| **Kullanıcı Kontrol Paneli** | `http://<kullanici>.vol` | Alan adı, veritabanı ve e-posta hesabı yönetimi |
+| **Ana Yönetim Paneli** | `http://volhost.vol` | Sistem bilgileri, yönetici ayarları, kullanıcı yönetimi ve notlar |
+| **Kullanıcı Kontrol Paneli** | `http://kullanici.vol` | Alan adı, veritabanı, e-posta hesabı ve profil yönetimi |
 | **Webmail (Roundcube)** | `http://webmail.vol` | Yerel e-posta hesapları için web posta istemcisi |
 | **phpMyAdmin** | `http://phpmyadmin.vol` | MariaDB veritabanı yönetim arayüzü |
 
@@ -69,11 +66,9 @@ Kurulum tamamlandıktan sonra tarayıcınızdan aşağıdaki yerel adreslere eri
 
 VolHostLocal paketini sisteminizden kaldırmak için aşağıdaki komutu kullanabilirsiniz:
 
-```bash
-sudo apt remove --purge -y volhostlocal
-sudo apt autoremove -y
-rm -f ~/.config/autostart/volhostlocal.desktop
-```
+    sudo apt remove --purge -y volhostlocal
+    sudo apt autoremove -y
+    rm -f ~/.config/autostart/volhostlocal.desktop
 
 ---
 
