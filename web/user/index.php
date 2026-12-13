@@ -19,7 +19,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'login
     $userRow = $stmt->fetch();
     if ($userRow && verify_pbkdf2($p, $userRow['password_hash'])) {
         $_SESSION['volhost_user_id'] = (int)$userRow['id'];
-        header('Location: /');
+        header('Location: /?page=dashboard');
         exit;
     } else {
         $err = 'Kullanıcı adı veya parolası hatalıdır.';
@@ -33,11 +33,18 @@ if (!empty($_SESSION['volhost_user_id'])) {
     $currentUser = $stmt->fetch();
 }
 
+$page = $_GET['page'] ?? 'dashboard';
+$allowedPages = ['dashboard', 'sites', 'databases', 'emails', 'profile'];
+if (!in_array($page, $allowedPages, true)) {
+    $page = 'dashboard';
+}
+
 if ($currentUser && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
     $uid = (int)$currentUser['id'];
 
     if ($action === 'update_profile') {
+        $page = 'profile';
         $curPass = $_POST['current_password'] ?? '';
         $newPass = $_POST['new_password'] ?? '';
         $newPassConfirm = $_POST['new_password_confirm'] ?? '';
@@ -53,6 +60,7 @@ if ($currentUser && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $msg = 'Hesap parolanız başarıyla güncellendi.';
         }
     } elseif ($action === 'add_site') {
+        $page = 'sites';
         $countStmt = $db->prepare('SELECT COUNT(*) FROM sites WHERE user_id = ?');
         $countStmt->execute([$uid]);
         $usedSites = (int)$countStmt->fetchColumn();
@@ -65,7 +73,7 @@ if ($currentUser && $_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         if ($maxSites > 0 && $usedSites >= $maxSites) {
-            $err = 'Maksimum web sitesi kotanıza ulaştınız. Yeni site eklemek için yöneticinizden kota artırımı talep ediniz.';
+            $err = 'Maksimum web sitesi kotanıza ulaştınız.';
         } elseif ($domain === '' || in_array($domain, ['volhost.vol', 'kullanici.vol', 'phpmyadmin.vol', 'webmail.vol'], true)) {
             $err = 'Geçersiz veya sistem tarafından ayrılmış bir alan adı girdiniz.';
         } else {
@@ -80,6 +88,7 @@ if ($currentUser && $_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     } elseif ($action === 'delete_site') {
+        $page = 'sites';
         $sid = (int)($_POST['site_id'] ?? 0);
         $sStmt = $db->prepare('SELECT * FROM sites WHERE id = ? AND user_id = ?');
         $sStmt->execute([$sid, $uid]);
@@ -92,10 +101,11 @@ if ($currentUser && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $msg = "Web sitesi ({$siteRow['domain']}) sistemden kaldırıldı.";
         }
     } elseif ($action === 'fix_perms') {
+        $page = 'sites';
         run_helper('fix-perms', $currentUser['username']);
         $msg = 'Web sitelerinize ait tüm dosya ve dizin izinleri onarıldı.';
     } elseif ($action === 'create_db') {
-        $db->exec('CREATE TABLE IF NOT EXISTS user_databases (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, db_name TEXT NOT NULL UNIQUE, db_user TEXT NOT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)');
+        $page = 'databases';
         $dbName = strtolower(preg_replace('/[^a-z0-9_]/', '', $_POST['db_name'] ?? ''));
         $dbUser = strtolower(preg_replace('/[^a-z0-9_]/', '', $_POST['db_user'] ?? ''));
         $dbPass = $_POST['db_pass'] ?? '';
@@ -113,7 +123,7 @@ if ($currentUser && $_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     } elseif ($action === 'update_db_pass') {
-        $db->exec('CREATE TABLE IF NOT EXISTS user_databases (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, db_name TEXT NOT NULL UNIQUE, db_user TEXT NOT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)');
+        $page = 'databases';
         $dbId = (int)($_POST['db_id'] ?? 0);
         $newPass = $_POST['new_db_pass'] ?? '';
         $dStmt = $db->prepare('SELECT * FROM user_databases WHERE id = ? AND user_id = ?');
@@ -129,7 +139,7 @@ if ($currentUser && $_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     } elseif ($action === 'delete_db') {
-        $db->exec('CREATE TABLE IF NOT EXISTS user_databases (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, db_name TEXT NOT NULL UNIQUE, db_user TEXT NOT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)');
+        $page = 'databases';
         $dbId = (int)($_POST['db_id'] ?? 0);
         $dStmt = $db->prepare('SELECT * FROM user_databases WHERE id = ? AND user_id = ?');
         $dStmt->execute([$dbId, $uid]);
@@ -140,6 +150,7 @@ if ($currentUser && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $msg = "Veritabanı ({$dbRow['db_name']}) ve kullanıcısı ({$dbRow['db_user']}) sistemden kaldırıldı.";
         }
     } elseif ($action === 'create_mail') {
+        $page = 'emails';
         $mCount = $db->prepare('SELECT COUNT(*) FROM mailboxes WHERE user_id = ?');
         $mCount->execute([$uid]);
         $usedMails = (int)$mCount->fetchColumn();
@@ -170,6 +181,7 @@ if ($currentUser && $_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     } elseif ($action === 'update_mail_pass') {
+        $page = 'emails';
         $mid = (int)($_POST['mail_id'] ?? 0);
         $newMpass = $_POST['new_mail_pass'] ?? '';
         $mStmt = $db->prepare('SELECT * FROM mailboxes WHERE id = ? AND user_id = ?');
@@ -184,6 +196,7 @@ if ($currentUser && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $msg = "E-posta hesabının ({$mRow['email_address']}) parolası güncellendi.";
         }
     } elseif ($action === 'delete_mail') {
+        $page = 'emails';
         $mid = (int)($_POST['mail_id'] ?? 0);
         $mStmt = $db->prepare('SELECT * FROM mailboxes WHERE id = ? AND user_id = ?');
         $mStmt->execute([$mid, $uid]);
@@ -197,13 +210,17 @@ if ($currentUser && $_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $nav = $currentUser ? [
-    'Kullanıcı Paneli' => 'http://kullanici.vol',
+    'Genel Bakış' => '/?page=dashboard',
+    'Web Siteleri' => '/?page=sites',
+    'Veritabanları' => '/?page=databases',
+    'E-Posta' => '/?page=emails',
+    'Profilim' => '/?page=profile',
     'phpMyAdmin' => 'http://phpmyadmin.vol',
-    'Webmail (Roundcube)' => 'http://webmail.vol',
+    'Webmail' => 'http://webmail.vol',
     'Oturumu Kapat' => '/?logout=1'
 ] : [];
 
-render_header('VolHostLocal Kullanıcı Kontrol Paneli', 'Web Sitesi, Veritabanı ve Yerel E-Posta Yönetimi', $nav);
+render_header('VolHostLocal Kullanıcı Kontrol Paneli', 'Web Sitesi, Veritabanı ve Yerel E-Posta Yönetimi', $nav, '/?page=' . $page);
 
 if ($msg) echo '<div class="alert alert-ok" role="status">' . htmlspecialchars($msg) . '</div>';
 if ($err) echo '<div class="alert alert-err" role="alert">' . htmlspecialchars($err) . '</div>';
@@ -223,7 +240,6 @@ if (!$currentUser) {
     $mailsStmt->execute([(int)$currentUser['id']]);
     $userMails = $mailsStmt->fetchAll();
 
-    $db->exec('CREATE TABLE IF NOT EXISTS user_databases (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, db_name TEXT NOT NULL UNIQUE, db_user TEXT NOT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)');
     $dbsStmt = $db->prepare('SELECT * FROM user_databases WHERE user_id = ? ORDER BY id DESC');
     $dbsStmt->execute([(int)$currentUser['id']]);
     $userDbs = $dbsStmt->fetchAll();
@@ -231,91 +247,102 @@ if (!$currentUser) {
     $siteLimitTxt = (int)$currentUser['max_sites'] === 0 ? 'Sınırsız' : (string)(int)$currentUser['max_sites'];
     $mailLimitTxt = (int)$currentUser['max_emails'] === 0 ? 'Sınırsız' : (string)(int)$currentUser['max_emails'];
 
-    echo '<section class="card"><h2>Hesap ve Kullanım Özeti (' . htmlspecialchars($currentUser['username']) . ')</h2>';
-    echo '<p>Web Sitesi: <strong>' . count($userSites) . ' / ' . $siteLimitTxt . '</strong> &nbsp;|&nbsp; ';
-    echo 'E-Posta: <strong>' . count($userMails) . ' / ' . $mailLimitTxt . '</strong> &nbsp;|&nbsp; ';
-    echo 'Veritabanı: <strong>' . count($userDbs) . ' / Sınırsız</strong></p></section>';
+    if ($page === 'dashboard') {
+        echo '<section class="card"><h2>Hesap ve Kullanım Özeti (' . htmlspecialchars($currentUser['username']) . ')</h2>';
+        echo '<div class="grid-2">';
+        echo '<div class="stat-box">Web Sitesi<strong>' . count($userSites) . ' / ' . $siteLimitTxt . '</strong></div>';
+        echo '<div class="stat-box">E-Posta Hesabı<strong>' . count($userMails) . ' / ' . $mailLimitTxt . '</strong></div>';
+        echo '<div class="stat-box">MariaDB Veritabanı<strong>' . count($userDbs) . ' / Sınırsız</strong></div>';
+        echo '</div></section>';
+    } elseif ($page === 'sites') {
+        echo '<section class="card"><h2>Yeni Web Sitesi Oluştur</h2>';
+        echo '<form method="post" action="/?page=sites"><input type="hidden" name="action" value="add_site">';
+        echo '<div class="form-group"><label for="site_dom">Alan Adı (Örnek: proje.vol)</label><input id="site_dom" type="text" name="domain" placeholder="proje.vol" required></div>';
+        echo '<button type="submit">Web Sitesini Oluştur</button></form></section>';
 
-    echo '<section class="card"><h2>Hesap Bilgilerini Düzenle</h2>';
-    echo '<form method="post"><input type="hidden" name="action" value="update_profile">';
-    echo '<div class="form-group"><label for="cp_old">Mevcut Parolanız</label><input id="cp_old" type="password" name="current_password" required></div>';
-    echo '<div class="form-group"><label for="cp_new">Yeni Parola</label><input id="cp_new" type="password" name="new_password" required></div>';
-    echo '<div class="form-group"><label for="cp_cnf">Yeni Parola (Tekrar)</label><input id="cp_cnf" type="password" name="new_password_confirm" required></div>';
-    echo '<button type="submit">Parolayı Güncelle</button></form></section>';
-
-    echo '<section class="card"><h2>Yeni Web Sitesi Oluştur</h2>';
-    echo '<form method="post"><input type="hidden" name="action" value="add_site">';
-    echo '<div class="form-group"><label for="site_dom">Alan Adı (Örnek: proje.vol)</label><input id="site_dom" type="text" name="domain" placeholder="proje.vol" required></div>';
-    echo '<button type="submit">Web Sitesini Oluştur</button></form></section>';
-
-    echo '<section class="card"><h2>Web Sitelerim</h2>';
-    if (empty($userSites)) {
-        echo '<p>Henüz oluşturulmuş web siteniz bulunmamaktadır.</p>';
-    } else {
-        echo '<table><thead><tr><th>Alan Adı</th><th>Kök Dizin</th><th>İşlem</th></tr></thead><tbody>';
-        foreach ($userSites as $s) {
-            echo '<tr>';
-            echo '<td><a href="http://' . htmlspecialchars($s['domain']) . '" target="_blank">' . htmlspecialchars($s['domain']) . '</a></td>';
-            echo '<td><code>' . htmlspecialchars($s['doc_root']) . '</code></td>';
-            echo '<td><form method="post" style="display:inline;"><input type="hidden" name="action" value="delete_site"><input type="hidden" name="site_id" value="' . (int)$s['id'] . '"><button type="submit" class="danger">Siteyi Sil</button></form></td>';
-            echo '</tr>';
+        echo '<section class="card"><h2>Web Sitelerim</h2>';
+        if (empty($userSites)) {
+            echo '<p>Henüz oluşturulmuş web siteniz bulunmamaktadır.</p>';
+        } else {
+            echo '<table><thead><tr><th>Alan Adı</th><th>Kök Dizin</th><th>İşlem</th></tr></thead><tbody>';
+            foreach ($userSites as $s) {
+                echo '<tr>';
+                echo '<td><a href="http://' . htmlspecialchars($s['domain']) . '" target="_blank">' . htmlspecialchars($s['domain']) . '</a></td>';
+                echo '<td><code>' . htmlspecialchars($s['doc_root']) . '</code></td>';
+                echo '<td><form method="post" action="/?page=sites" style="display:inline;"><input type="hidden" name="action" value="delete_site"><input type="hidden" name="site_id" value="' . (int)$s['id'] . '"><button type="submit" class="danger">Siteyi Sil</button></form></td>';
+                echo '</tr>';
+            }
+            echo '</tbody></table>';
+            echo '<form method="post" action="/?page=sites" style="margin-top:12px;"><input type="hidden" name="action" value="fix_perms"><button type="submit">Dosya İzinlerini Onar</button></form>';
         }
-        echo '</tbody></table>';
-        echo '<form method="post" style="margin-top:12px;"><input type="hidden" name="action" value="fix_perms"><button type="submit">Dosya İzinlerini Onar</button></form>';
-    }
-    echo '</section>';
+        echo '</section>';
+    } elseif ($page === 'databases') {
+        echo '<section class="card"><h2>Yeni Veritabanı Oluştur (MariaDB)</h2>';
+        echo '<form method="post" action="/?page=databases"><input type="hidden" name="action" value="create_db">';
+        echo '<div class="form-group"><label for="db_n">Veritabanı Adı (' . htmlspecialchars($currentUser['username']) . '_ öneki eklenir)</label><input id="db_n" type="text" name="db_name" placeholder="ornek: wpdb" required></div>';
+        echo '<div class="form-group"><label for="db_u">Veritabanı Kullanıcı Adı</label><input id="db_u" type="text" name="db_user" placeholder="ornek: wpuser" required></div>';
+        echo '<div class="form-group"><label for="db_p">Veritabanı Parolası</label><input id="db_p" type="password" name="db_pass" required></div>';
+        echo '<button type="submit">Veritabanı Oluştur</button></form></section>';
 
-    echo '<section class="card"><h2>Yeni Veritabanı Oluştur (MariaDB)</h2>';
-    echo '<form method="post"><input type="hidden" name="action" value="create_db">';
-    echo '<div class="form-group"><label for="db_n">Veritabanı Adı (' . htmlspecialchars($currentUser['username']) . '_ öneki eklenir)</label><input id="db_n" type="text" name="db_name" placeholder="ornek: wpdb" required></div>';
-    echo '<div class="form-group"><label for="db_u">Veritabanı Kullanıcı Adı</label><input id="db_u" type="text" name="db_user" placeholder="ornek: wpuser" required></div>';
-    echo '<div class="form-group"><label for="db_p">Veritabanı Parolası</label><input id="db_p" type="password" name="db_pass" required></div>';
-    echo '<button type="submit">Veritabanı Oluştur</button></form>';
-
-    if (count($userDbs) > 0) {
-        echo '<h3>Mevcut Veritabanlarım</h3><table><thead><tr><th>Veritabanı Adı</th><th>Kullanıcı Adı</th><th>Parola Güncelle</th><th>İşlem</th></tr></thead><tbody>';
-        foreach ($userDbs as $udb) {
-            $did = (int)$udb['id'];
-            echo '<tr>';
-            echo '<td><code>' . htmlspecialchars($udb['db_name']) . '</code></td>';
-            echo '<td><code>' . htmlspecialchars($udb['db_user']) . '</code></td>';
-            echo '<td><form method="post" class="inline-form"><input type="hidden" name="action" value="update_db_pass"><input type="hidden" name="db_id" value="' . $did . '"><label for="np_' . $did . '" class="sr-only">Yeni Parola</label><input id="np_' . $did . '" type="password" name="new_db_pass" placeholder="Yeni parola" required><button type="submit">Güncelle</button></form></td>';
-            echo '<td><form method="post" style="display:inline;"><input type="hidden" name="action" value="delete_db"><input type="hidden" name="db_id" value="' . $did . '"><button type="submit" class="danger">Veritabanını Sil</button></form></td>';
-            echo '</tr>';
+        echo '<section class="card"><h2>Mevcut Veritabanlarım</h2>';
+        if (empty($userDbs)) {
+            echo '<p>Henüz oluşturulmuş veritabanınız bulunmamaktadır.</p>';
+        } else {
+            echo '<table><thead><tr><th>Veritabanı Adı</th><th>Kullanıcı Adı</th><th>Parola Güncelle</th><th>İşlem</th></tr></thead><tbody>';
+            foreach ($userDbs as $udb) {
+                $did = (int)$udb['id'];
+                echo '<tr>';
+                echo '<td><code>' . htmlspecialchars($udb['db_name']) . '</code></td>';
+                echo '<td><code>' . htmlspecialchars($udb['db_user']) . '</code></td>';
+                echo '<td><form method="post" action="/?page=databases" class="inline-form"><input type="hidden" name="action" value="update_db_pass"><input type="hidden" name="db_id" value="' . $did . '"><label for="np_' . $did . '" class="sr-only">Yeni Parola</label><input id="np_' . $did . '" type="password" name="new_db_pass" placeholder="Yeni parola" required><button type="submit">Güncelle</button></form></td>';
+                echo '<td><form method="post" action="/?page=databases" style="display:inline;"><input type="hidden" name="action" value="delete_db"><input type="hidden" name="db_id" value="' . $did . '"><button type="submit" class="danger">Sil</button></form></td>';
+                echo '</tr>';
+            }
+            echo '</tbody></table>';
         }
-        echo '</tbody></table>';
-    }
-    echo '</section>';
-
-    echo '<section class="card"><h2>Yerel E-Posta Hesabı Oluştur</h2>';
-    if (empty($userSites)) {
-        echo '<p>E-posta hesabı açabilmek için önce en az bir web sitesi oluşturmalısınız.</p>';
-    } else {
-        echo '<form method="post"><input type="hidden" name="action" value="create_mail">';
-        echo '<div class="form-group"><label for="mail_p">E-Posta Ön Eki (Örnek: bilgi)</label><input id="mail_p" type="text" name="mail_prefix" placeholder="bilgi" required></div>';
-        echo '<div class="form-group"><label for="mail_s">Alan Adı Seçimi</label><select id="mail_s" name="site_id">';
-        foreach ($userSites as $s) {
-            echo '<option value="' . (int)$s['id'] . '">@' . htmlspecialchars($s['domain']) . '</option>';
+        echo '</section>';
+    } elseif ($page === 'emails') {
+        echo '<section class="card"><h2>Yerel E-Posta Hesabı Oluştur</h2>';
+        if (empty($userSites)) {
+            echo '<p>E-posta hesabı açabilmek için önce en az bir web sitesi oluşturmalısınız.</p>';
+        } else {
+            echo '<form method="post" action="/?page=emails"><input type="hidden" name="action" value="create_mail">';
+            echo '<div class="form-group"><label for="mail_p">E-Posta Ön Eki (Örnek: bilgi)</label><input id="mail_p" type="text" name="mail_prefix" placeholder="bilgi" required></div>';
+            echo '<div class="form-group"><label for="mail_s">Alan Adı Seçimi</label><select id="mail_s" name="site_id">';
+            foreach ($userSites as $s) {
+                echo '<option value="' . (int)$s['id'] . '">@' . htmlspecialchars($s['domain']) . '</option>';
+            }
+            echo '</select></div>';
+            echo '<div class="form-group"><label for="mail_pw">E-Posta Parolası</label><input id="mail_pw" type="password" name="mail_pass" required></div>';
+            echo '<button type="submit">E-Posta Hesabı Oluştur</button></form>';
         }
-        echo '</select></div>';
-        echo '<div class="form-group"><label for="mail_pw">E-Posta Parolası</label><input id="mail_pw" type="password" name="mail_pass" required></div>';
-        echo '<button type="submit">E-Posta Hesabı Oluştur</button></form>';
-    }
+        echo '</section>';
 
-    if (!empty($userMails)) {
-        echo '<h3>Aktif E-Posta Hesaplarım</h3><table><thead><tr><th>E-Posta Adresi</th><th>Parola Güncelle</th><th>Webmail</th><th>İşlem</th></tr></thead><tbody>';
-        foreach ($userMails as $m) {
-            $mid = (int)$m['id'];
-            echo '<tr>';
-            echo '<td>' . htmlspecialchars($m['email_address']) . '</td>';
-            echo '<td><form method="post" class="inline-form"><input type="hidden" name="action" value="update_mail_pass"><input type="hidden" name="mail_id" value="' . $mid . '"><label for="mp_' . $mid . '" class="sr-only">Yeni E-Posta Parolası</label><input id="mp_' . $mid . '" type="password" name="new_mail_pass" placeholder="Yeni parola" required><button type="submit">Güncelle</button></form></td>';
-            echo '<td><a href="http://webmail.vol" target="_blank">Roundcube ile Aç</a></td>';
-            echo '<td><form method="post" style="display:inline;"><input type="hidden" name="action" value="delete_mail"><input type="hidden" name="mail_id" value="' . $mid . '"><button type="submit" class="danger">Sil</button></form></td>';
-            echo '</tr>';
+        echo '<section class="card"><h2>Aktif E-Posta Hesaplarım</h2>';
+        if (empty($userMails)) {
+            echo '<p>Henüz oluşturulmuş e-posta hesabınız bulunmamaktadır.</p>';
+        } else {
+            echo '<table><thead><tr><th>E-Posta Adresi</th><th>Parola Güncelle</th><th>Webmail</th><th>İşlem</th></tr></thead><tbody>';
+            foreach ($userMails as $m) {
+                $mid = (int)$m['id'];
+                echo '<tr>';
+                echo '<td>' . htmlspecialchars($m['email_address']) . '</td>';
+                echo '<td><form method="post" action="/?page=emails" class="inline-form"><input type="hidden" name="action" value="update_mail_pass"><input type="hidden" name="mail_id" value="' . $mid . '"><label for="mp_' . $mid . '" class="sr-only">Yeni E-Posta Parolası</label><input id="mp_' . $mid . '" type="password" name="new_mail_pass" placeholder="Yeni parola" required><button type="submit">Güncelle</button></form></td>';
+                echo '<td><a href="http://webmail.vol" target="_blank">Roundcube ile Aç</a></td>';
+                echo '<td><form method="post" action="/?page=emails" style="display:inline;"><input type="hidden" name="action" value="delete_mail"><input type="hidden" name="mail_id" value="' . $mid . '"><button type="submit" class="danger">Sil</button></form></td>';
+                echo '</tr>';
+            }
+            echo '</tbody></table>';
         }
-        echo '</tbody></table>';
+        echo '</section>';
+    } elseif ($page === 'profile') {
+        echo '<section class="card"><h2>Kullanıcı Profil Bilgileri (' . htmlspecialchars($currentUser['username']) . ')</h2>';
+        echo '<form method="post" action="/?page=profile"><input type="hidden" name="action" value="update_profile">';
+        echo '<div class="form-group"><label for="cp_old">Mevcut Parolanız</label><input id="cp_old" type="password" name="current_password" required></div>';
+        echo '<div class="form-group"><label for="cp_new">Yeni Parola</label><input id="cp_new" type="password" name="new_password" required></div>';
+        echo '<div class="form-group"><label for="cp_cnf">Yeni Parola (Tekrar)</label><input id="cp_cnf" type="password" name="new_password_confirm" required></div>';
+        echo '<button type="submit">Parolayı Güncelle</button></form></section>';
     }
-    echo '</section>';
 }
 
 render_footer();
