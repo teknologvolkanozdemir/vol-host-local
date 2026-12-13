@@ -13,8 +13,8 @@ Tek bir `.deb` paketi kurulumuyla Apache, PHP, MariaDB, phpMyAdmin, Postfix, Dov
 * **Canlı Sistem ve Sunucu Bilgileri:** İşlemci (CPU) modeli ve çekirdek sayısı, anlık CPU sıcaklığı, bellek (RAM) ve disk kullanımı, çalışma süresi (uptime), sistem yükü (load), yerel IP adresleri ve servis (Apache2, MariaDB, Postfix, Dovecot) durumlarının anlık takibi.
 * **Yönetici Notları:** Sunucu bakım kayıtları ve proje notlarının eklenip düzenlenebildiği SQLite tabanlı not yönetimi modülü.
 * **Otomatik Yerel Alan Adı ve Sanal Konak (VirtualHost) Yönetimi:** `/etc/hosts` ve Apache sanal konak yapılandırmalarını otomatik oluşturarak `.vol` uzantılı yerel alan adlarını anında yayına alma.
-* **Doğrudan Dosya Sistemi Desteği:** PHP ortamında otomatik `FS_METHOD = direct` yapılandırması ve `2775` dizin izinleriyle WordPress ve benzeri yazılımların FTP bilgisi istemeden dil paketi ve çekirdek güncellemesi yapabilmesi.
-* **Veritabanı ve phpMyAdmin Yönetimi (`http://phpmyadmin.vol`):** Panel üzerinden kullanıcıya özel MariaDB veritabanı ve veritabanı kullanıcısı oluşturma, parola güncelleme ve tek tıkla phpMyAdmin erişimi.
+* **SFTP Dosya Aktarımı ve Doğrudan Dosya Sistemi Desteği:** FileZilla veya herhangi bir SFTP istemcisi üzerinden `/var/www/users/<kullanici>/<alanadi>` dizinine doğrudan dosya yükleme; PHP ortamında otomatik `FS_METHOD = direct` yapılandırması ve `2775` dizin izinleriyle WordPress ve benzeri yazılımların FTP bilgisi istemeden dil paketi ve çekirdek güncellemesi yapabilmesi.
+* **Veritabanı ve phpMyAdmin Yönetimi (`http://phpmyadmin.vol`):** Panel üzerinden kullanıcıya özel MariaDB veritabanı ve veritabanı kullanıcısı oluşturma, parola güncelleme ve tek tıkla phpMyAdmin erişimi (Ana yönetici girişi için varsayılan kullanıcı adı `root`, şifre `root` şeklindedir).
 * **Yerel E-Posta Sunucusu (Postfix + Dovecot) ve Webmail (`http://webmail.vol`):** Açılan yerel alan adlarına bağlı e-posta hesabı (`ornek@alanadi.vol`) oluşturma, parola güncelleme, otomatik sanal posta kutusu (`Maildir`) yönlendirmesi ve Roundcube Webmail ile anlık e-posta alışverişi.
 * **Sistem Tepsisi ve Erişilebilir Arayüz:** Masaüstü sistem tepsisi (tray) üzerinden hızlı erişim, açılışta otomatik başlama desteği ve ekran okuyucu (Orca) uyumlu sade kurumsal web arayüzü.
 
@@ -49,16 +49,17 @@ Kurulum sonrası arka plan servislerini yapılandırmak ve sistem açılışınd
 
 ---
 
-## Erişim Adresleri
+## Erişim Adresleri ve Varsayılan Bilgiler
 
-Kurulum tamamlandıktan sonra tarayıcınızdan aşağıdaki yerel adreslere erişebilirsiniz:
+Kurulum tamamlandıktan sonra tarayıcınızdan ve SFTP istemcinizden aşağıdaki yerel adreslere erişebilirsiniz:
 
-| Hizmet | Yerel Adres | Açıklama |
+| Hizmet | Yerel Adres / Yol | Varsayılan Erişim / Açıklama |
 | :--- | :--- | :--- |
-| **Ana Yönetim Paneli** | `http://volhost.vol` | Sistem bilgileri, yönetici ayarları, kullanıcı yönetimi ve notlar |
+| **Ana Yönetim Paneli** | `http://volhost.vol` | İlk girişte belirlenen yönetici hesabı ile sistem ve kullanıcı yönetimi |
 | **Kullanıcı Kontrol Paneli** | `http://kullanici.vol` | Alan adı, veritabanı, e-posta hesabı ve profil yönetimi |
-| **Webmail (Roundcube)** | `http://webmail.vol` | Yerel e-posta hesapları için web posta istemcisi |
-| **phpMyAdmin** | `http://phpmyadmin.vol` | MariaDB veritabanı yönetim arayüzü |
+| **Webmail (Roundcube)** | `http://webmail.vol` | Oluşturulan `ornek@alanadi.vol` hesapları ile web posta erişimi |
+| **phpMyAdmin** | `http://phpmyadmin.vol` | Ana giriş: Kullanıcı adı `root` / Şifre `root` (veya kullanıcı veritabanı bilgileri) |
+| **SFTP Dosya Dizini** | `/var/www/users/<kullanici>/<alanadi>` | Sistem kullanıcı bilgilerinizle SFTP üzerinden doğrudan site dosyası aktarımı |
 
 ---
 
