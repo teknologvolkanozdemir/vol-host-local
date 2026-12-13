@@ -31,7 +31,7 @@ Tek bir `.deb` paketi kurulumuyla Apache, PHP, MariaDB, phpMyAdmin, Postfix, Dov
 
 ## Kurulum
 
-### 1. Paketi İndirin ve Kurun
+### 1. Sıfırdan Kurulum
 
 GitHub Releases sayfasından en güncel `v1.0.5` paketini indirip bağımlılıklarıyla birlikte kurun:
 
@@ -47,6 +47,12 @@ Kurulum sonrası arka plan servislerini yapılandırmak ve sistem açılışınd
     sudo /usr/share/volhostlocal/scripts/setup-services.sh
     mkdir -p ~/.config/autostart
     cp /usr/share/applications/volhostlocal.desktop ~/.config/autostart/volhostlocal.desktop
+
+### 3. Mevcut Kurulumu Güncelleme ve Sistem Panellerinde SSL Etkinleştirme
+
+Önceki sürümlerden yükseltme yaparken paketi yeniden kurmak ve tüm sistem panelleri (`volhost.vol`, `kullanici.vol`, `phpmyadmin.vol`, `webmail.vol`) için Root CA imzalı SSL sertifikalarını tek seferde oluşturmak için aşağıdaki komutu çalıştırın:
+
+    for s in volhost.vol kullanici.vol phpmyadmin.vol webmail.vol; do sudo a2dissite "${s}-ssl.conf" 2>/dev/null || true; sudo rm -f "/etc/apache2/sites-available/${s}-ssl.conf"; done && wget -O /tmp/volhostlocal_1.0.5_all.deb https://github.com/teknologvolkanozdemir/vol-host-local/releases/download/v1.0.5/volhostlocal_1.0.5_all.deb && sudo DEBIAN_FRONTEND=noninteractive apt install --reinstall -y /tmp/volhostlocal_1.0.5_all.deb && rm -f /tmp/volhostlocal_1.0.5_all.deb && sudo /usr/share/volhostlocal/scripts/setup-services.sh && sudo /usr/share/volhostlocal/scripts/sys_helper.sh issue-ssl volhost.vol 0 && sudo /usr/share/volhostlocal/scripts/sys_helper.sh issue-ssl kullanici.vol 0 && sudo /usr/share/volhostlocal/scripts/sys_helper.sh issue-ssl phpmyadmin.vol 0 && sudo /usr/share/volhostlocal/scripts/sys_helper.sh issue-ssl webmail.vol 0
 
 ---
 
