@@ -2,15 +2,16 @@
 
 **VolHostLocal**, 64-bit Raspberry Pi OS (Debian Trixie / Bookworm tabanlı ARM64 sistemler) üzerinde yerel web geliştirme ve sunucu simülasyonu için tasarlanmış, açık kaynaklı yerel hosting ve e-posta kontrol panelidir.
 
-Tek bir `.deb` paketi kurulumuyla Apache, PHP, MariaDB, phpMyAdmin, Postfix, Dovecot ve Roundcube Webmail servislerini otomatik olarak yapılandırır; yerel alan adları, çok kullanıcılı kontrol paneli ve yerel e-posta trafiği için sıfır el müdahalesiyle tam teşekküllü bir geliştirme ortamı sunar.
+Tek bir `.deb` paketi kurulumuyla Apache, PHP, MariaDB, phpMyAdmin, Postfix, Dovecot, Roundcube Webmail ve yerel SSL altyapısını otomatik olarak yapılandırır; yerel alan adları, HTTPS desteği, çok kullanıcılı kontrol paneli ve yerel e-posta trafiği için sıfır el müdahalesiyle tam teşekküllü bir geliştirme ortamı sunar.
 
 ---
 
 ## Temel Özellikler
 
-* **Çok Kullanıcılı Kontrol Paneli (`http://volhost.vol` ve `http://kullanici.vol`):** Sistem yöneticisi ve kullanıcı hesapları oluşturma, yönetici kullanıcı adı/parolasını güncelleme, kullanıcı hesaplarını ve kotalarını düzenleme.
+* **Çok Kullanıcılı ve Sekmeli Kontrol Paneli (`http://volhost.vol` ve `http://kullanici.vol`):** Sistem yöneticisi ve kullanıcı hesapları oluşturma, yönetici kullanıcı adı/parolasını güncelleme, kullanıcı hesaplarını ve kotalarını düzenleme.
+* **Yerel SSL Sertifika Yönetimi (`/?page=ssl`):** Hem ana yönetim panelinde hem de kullanıcı kontrol panelinde seçilen `.vol` alan adları ve sistem panelleri için 10 yıllık (3650 gün) SAN destekli yerel SSL sertifikası üretme, Apache `*:443` sanal konak otomasyonu, isteğe bağlı `HTTP -> HTTPS` zorunlu yönlendirme ve sertifika (PEM) görüntüleme/kaldırma.
 * **Sınırsız Kaynak Kotaları:** Web sitesi ve e-posta oluşturma kotalarında `0` değeri ile sınırsız kullanım desteği; sınırsız MariaDB veritabanı oluşturma.
-* **Canlı Sistem ve Sunucu Bilgileri:** İşlemci (CPU) modeli ve çekirdek sayısı, anlık CPU sıcaklığı, bellek (RAM) ve disk kullanımı, çalışma süresi (uptime), sistem yükü (load), yerel IP adresleri ve servis (Apache2, MariaDB, Postfix, Dovecot) durumlarının anlık takibi.
+* **Canlı Sistem ve Sunucu Bilgileri:** İşlemci (CPU) modeli ve çekirdek sayısı, anlık CPU sıcaklığı, bellek (RAM) ve disk kullanımı, çalışma süresi (uptime), sistem yükü (load), yerel IP adresleri ve servis (`Apache2`, `MariaDB`, `Postfix`, `Dovecot`) durumlarının anlık takibi.
 * **Yönetici Notları:** Sunucu bakım kayıtları ve proje notlarının eklenip düzenlenebildiği SQLite tabanlı not yönetimi modülü.
 * **Otomatik Yerel Alan Adı ve Sanal Konak (VirtualHost) Yönetimi:** `/etc/hosts` ve Apache sanal konak yapılandırmalarını otomatik oluşturarak `.vol` uzantılı yerel alan adlarını anında yayına alma.
 * **SFTP Dosya Aktarımı ve Doğrudan Dosya Sistemi Desteği:** FileZilla veya herhangi bir SFTP istemcisi üzerinden `/var/www/users/<kullanici>/<alanadi>` dizinine doğrudan dosya yükleme; PHP ortamında otomatik `FS_METHOD = direct` yapılandırması ve `2775` dizin izinleriyle WordPress ve benzeri yazılımların FTP bilgisi istemeden dil paketi ve çekirdek güncellemesi yapabilmesi.
@@ -24,7 +25,7 @@ Tek bir `.deb` paketi kurulumuyla Apache, PHP, MariaDB, phpMyAdmin, Postfix, Dov
 
 * **İşletim Sistemi:** Raspberry Pi OS (64-bit / ARM64) veya Debian tabanlı sistemler
 * **Mimari:** `all` (ARM64 / x86_64 uyumlu)
-* **Bağımlılıklar:** Apache2, PHP, MariaDB Server, phpMyAdmin, Postfix, Dovecot, Roundcube, Python 3, SQLite3 (Kurulum sırasında otomatik yüklenir)
+* **Bağımlılıklar:** Apache2, PHP, MariaDB Server, phpMyAdmin, Postfix, Dovecot, Roundcube, Python 3, SQLite3, OpenSSL (Kurulum sırasında otomatik yüklenir)
 
 ---
 
@@ -55,10 +56,10 @@ Kurulum tamamlandıktan sonra tarayıcınızdan ve SFTP istemcinizden aşağıda
 
 | Hizmet | Yerel Adres / Yol | Varsayılan Erişim / Açıklama |
 | :--- | :--- | :--- |
-| **Ana Yönetim Paneli** | `http://volhost.vol` | İlk girişte belirlenen yönetici hesabı ile sistem ve kullanıcı yönetimi |
-| **Kullanıcı Kontrol Paneli** | `http://kullanici.vol` | Alan adı, veritabanı, e-posta hesabı ve profil yönetimi |
-| **Webmail (Roundcube)** | `http://webmail.vol` | Oluşturulan `ornek@alanadi.vol` hesapları ile web posta erişimi |
-| **phpMyAdmin** | `http://phpmyadmin.vol` | Ana giriş: Kullanıcı adı `root` / Şifre `root` (veya kullanıcı veritabanı bilgileri) |
+| **Ana Yönetim Paneli** | `http://volhost.vol` / `https://volhost.vol` | İlk girişte belirlenen yönetici hesabı ile sistem, kullanıcı ve SSL yönetimi |
+| **Kullanıcı Kontrol Paneli** | `http://kullanici.vol` / `https://kullanici.vol` | Alan adı, veritabanı, e-posta hesabı, SSL ve profil yönetimi |
+| **Webmail (Roundcube)** | `http://webmail.vol` / `https://webmail.vol` | Oluşturulan `ornek@alanadi.vol` hesapları ile web posta erişimi |
+| **phpMyAdmin** | `http://phpmyadmin.vol` / `https://phpmyadmin.vol` | Ana giriş: Kullanıcı adı `root` / Şifre `root` (veya kullanıcı veritabanı bilgileri) |
 | **SFTP Dosya Dizini** | `/var/www/users/<kullanici>/<alanadi>` | Sistem kullanıcı bilgilerinizle SFTP üzerinden doğrudan site dosyası aktarımı |
 
 ---
