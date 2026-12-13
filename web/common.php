@@ -7,6 +7,7 @@ function get_db(): PDO {
     $pdo = new PDO('sqlite:' . DB_PATH);
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+    $pdo->exec('CREATE TABLE IF NOT EXISTS admin_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, content TEXT NOT NULL, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)');
     return $pdo;
 }
 
@@ -37,13 +38,85 @@ function run_helper(string $action, string $p1 = '', string $p2 = '', string $p3
     return $code === 0;
 }
 
+function get_server_telemetry(): array {
+    $cpuModel = 'Bilinmiyor';
+    if (is_readable('/proc/cpuinfo')) {
+        $cpuInfo = file_get_contents('/proc/cpuinfo');
+        if (preg_match('/Model\s*:\s*(.+)/i', $cpuInfo, $m)) {
+            $cpuModel = trim($m[1]);
+        } elseif (preg_match('/model name\s*:\s*(.+)/i', $cpuInfo, $m)) {
+            $cpuModel = trim($m[1]);
+        }
+    }
+    $cores = (int)trim((string)shell_exec('nproc 2>/dev/null')) ?: 1;
+
+    $tempStr = 'Ölçülemedi';
+    if (is_readable('/sys/class/thermal/thermal_zone0/temp')) {
+        $rawTemp = (float)trim((string)file_get_contents('/sys/class/thermal/thermal_zone0/temp'));
+        if ($rawTemp > 0) {
+            $tempStr = number_format($rawTemp / 1000, 1) . ' °C';
+        }
+    }
+
+    $ramStr = 'Ölçülemedi';
+    if (is_readable('/proc/meminfo')) {
+        $memInfo = file_get_contents('/proc/meminfo');
+        preg_match('/MemTotal:\s+(\d+)/', $memInfo, $mt);
+        preg_match('/MemAvailable:\s+(\d+)/', $memInfo, $ma);
+        if (!empty($mt[1]) && isset($ma[1])) {
+            $totalMb = round(((int)$mt[1]) / 1024);
+            $availMb = round(((int)$ma[1]) / 1024);
+            $usedMb = max(0, $totalMb - $availMb);
+            $pct = $totalMb > 0 ? round(($usedMb / $totalMb) * 100, 1) : 0;
+            $ramStr = "{$usedMb} MB / {$totalMb} MB (%{$pct})";
+        }
+    }
+
+    $diskTotal = @disk_total_space('/');
+    $diskFree = @disk_free_space('/');
+    $diskStr = 'Ölçülemedi';
+    if ($diskTotal && $diskFree !== false) {
+        $dTotGb = round($diskTotal / 1073741824, 2);
+        $dUsedGb = round(($diskTotal - $diskFree) / 1073741824, 2);
+        $dPct = round((($diskTotal - $diskFree) / $diskTotal) * 100, 1);
+        $diskStr = "{$dUsedGb} GB / {$dTotGb} GB (%{$dPct})";
+    }
+
+    $uptimeStr = trim((string)shell_exec('uptime -p 2>/dev/null')) ?: 'Bilinmiyor';
+    $loadAvg = function_exists('sys_getloadavg') ? implode(', ', array_map(fn($v) => number_format((float)$v, 2), sys_getloadavg())) : 'Bilinmiyor';
+    $hostname = gethostname() ?: 'localhost';
+    $localIps = trim((string)shell_exec('hostname -I 2>/dev/null')) ?: '127.0.0.1';
+    $kernel = php_uname('s') . ' ' . php_uname('r') . ' (' . php_uname('m') . ')';
+
+    $services = ['apache2', 'mariadb', 'postfix', 'dovecot'];
+    $svcStatus = [];
+    foreach ($services as $svc) {
+        $st = trim((string)shell_exec('systemctl is-active ' . escapeshellarg($svc) . ' 2>/dev/null'));
+        $svcStatus[$svc] = ($st === 'active') ? 'Çalışıyor' : 'Durduruldu';
+    }
+
+    return [
+        'hostname' => $hostname,
+        'kernel' => $kernel,
+        'cpu' => "{$cpuModel} ({$cores} Çekirdek)",
+        'temp' => $tempStr,
+        'ram' => $ramStr,
+        'disk' => $diskStr,
+        'uptime' => $uptimeStr,
+        'load' => $loadAvg,
+        'ips' => $localIps,
+        'php' => PHP_VERSION,
+        'services' => $svcStatus
+    ];
+}
+
 function render_header(string $title, string $subtitle, array $nav = []): void {
     echo '<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8">';
     echo '<meta name="viewport" content="width=device-width, initial-scale=1.0">';
     echo '<title>' . htmlspecialchars($title) . '</title>';
     echo '<style>
         body { font-family: system-ui, -apple-system, sans-serif; background: #f1f5f9; color: #0f172a; margin: 0; padding: 24px; line-height: 1.5; }
-        .container { max-width: 960px; margin: 0 auto; }
+        .container { max-width: 1020px; margin: 0 auto; }
         .banner { background: #0f172a; color: #ffffff; padding: 24px 28px; border-radius: 8px; margin-bottom: 20px; }
         .banner h1 { margin: 0 0 6px 0; font-size: 1.5rem; }
         .banner p { margin: 0; color: #cbd5e1; font-size: 0.95rem; }
@@ -54,18 +127,23 @@ function render_header(string $title, string $subtitle, array $nav = []): void {
         .card h2 { margin-top: 0; font-size: 1.2rem; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px; }
         .form-group { margin-bottom: 14px; }
         label { display: block; font-weight: 600; margin-bottom: 6px; }
-        input[type="text"], input[type="password"], input[type="number"], select { width: 100%; max-width: 440px; padding: 10px; border: 1px solid #94a3b8; border-radius: 6px; font-size: 1rem; box-sizing: border-box; }
-        input:focus, select:focus, button:focus { outline: 3px solid #0284c7; outline-offset: 1px; }
+        input[type="text"], input[type="password"], input[type="number"], select, textarea { width: 100%; max-width: 520px; padding: 10px; border: 1px solid #94a3b8; border-radius: 6px; font-size: 1rem; box-sizing: border-box; font-family: inherit; }
+        textarea { min-height: 110px; resize: vertical; }
+        input:focus, select:focus, textarea:focus, button:focus { outline: 3px solid #0284c7; outline-offset: 1px; }
         button { background: #0284c7; color: #ffffff; border: none; padding: 10px 18px; border-radius: 6px; font-size: 1rem; font-weight: 600; cursor: pointer; }
         button:hover { background: #0369a1; }
         button.danger { background: #dc2626; }
         button.danger:hover { background: #b91c1c; }
         table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-        th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #e2e8f0; }
+        th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
         th { background: #f8fafc; font-weight: 700; }
         .alert { padding: 12px 16px; border-radius: 6px; margin-bottom: 16px; font-weight: 600; }
         .alert-ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
         .alert-err { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+        .inline-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+        .inline-form input { max-width: 140px; padding: 6px 8px; font-size: 0.9rem; margin: 0; }
+        .inline-form button { padding: 6px 12px; font-size: 0.9rem; }
+        .sr-only { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
     </style></head><body><main class="container">';
     echo '<header class="banner"><h1>' . htmlspecialchars($title) . '</h1><p>' . htmlspecialchars($subtitle) . '</p></header>';
     if (!empty($nav)) {

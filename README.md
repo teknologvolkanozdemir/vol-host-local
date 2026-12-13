@@ -31,13 +31,13 @@ Tek bir `.deb` paketi kurulumuyla Apache, PHP, MariaDB, phpMyAdmin, Postfix, Dov
 
 ### 1. Paketi İndirin ve Kurun
 
-GitHub Releases sayfasından en güncel `v1.0.2` paketini indirip bağımlılıklarıyla birlikte kurun:
+GitHub Releases sayfasından en güncel `v1.0.3` paketini indirip bağımlılıklarıyla birlikte kurun:
 
 ```bash
-wget -O /tmp/volhostlocal_1.0.2_all.deb [https://github.com/teknologvolkanozdemir/vol-host-local/releases/download/v1.0.2/volhostlocal_1.0.2_all.deb](https://github.com/teknologvolkanozdemir/vol-host-local/releases/download/v1.0.2/volhostlocal_1.0.2_all.deb)
+wget -O /tmp/volhostlocal_1.0.3_all.deb [https://github.com/teknologvolkanozdemir/vol-host-local/releases/download/v1.0.3/volhostlocal_1.0.3_all.deb](https://github.com/teknologvolkanozdemir/vol-host-local/releases/download/v1.0.3/volhostlocal_1.0.3_all.deb)
 sudo apt update
-sudo DEBIAN_FRONTEND=noninteractive apt install -y /tmp/volhostlocal_1.0.2_all.deb
-rm -f /tmp/volhostlocal_1.0.2_all.deb
+sudo DEBIAN_FRONTEND=noninteractive apt install -y /tmp/volhostlocal_1.0.3_all.deb
+rm -f /tmp/volhostlocal_1.0.3_all.deb
 ```
 
 ### 2. Servisleri Başlatın ve Otomatik Başlatmayı Etkinleştirin
