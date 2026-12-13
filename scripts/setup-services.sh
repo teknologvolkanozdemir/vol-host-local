@@ -146,6 +146,8 @@ if ! grep -q "www-data ALL=(ALL) NOPASSWD: /usr/share/volhostlocal/scripts/sys_h
 fi
 
 systemctl enable apache2 mariadb postfix dovecot >/dev/null 2>&1 || true
+a2enmod ssl rewrite >/dev/null 2>&1 || true
+for ssl_conf in /etc/apache2/sites-enabled/*-ssl.conf; do if [ -f "$ssl_conf" ]; then cert_path=$(awk '/SSLCertificateFile/ {print $2; exit}' "$ssl_conf"); if [ -n "$cert_path" ] && [ ! -f "$cert_path" ]; then site_name=$(basename "$ssl_conf" .conf); a2dissite "$site_name" >/dev/null 2>&1 || true; rm -f "/etc/apache2/sites-available/${site_name}.conf"; fi; fi; done
 systemctl restart apache2 mariadb postfix dovecot || true
 
 setfacl -R -m u:www-data:rwx -m d:u:www-data:rwx /var/www/users 2>/dev/null || true
