@@ -340,4 +340,153 @@ SYSSSL
             systemctl reload dovecot 2>/dev/null || true
         fi
         ;;
+
+    check-updates)
+        mkdir -p /var/lib/volhostlocal/updates
+        apt-get update -qq >/dev/null 2>&1 || true
+        date '+%Y-%m-%d %H:%M:%S' > /var/lib/volhostlocal/updates/last_check.txt
+        python3 - << 'INNERPY'
+import json, subprocess
+
+components = [
+    {"key": "apache2", "name": "Apache2 Web Sunucusu", "pkgs": ["apache2"]},
+    {"key": "php", "name": "PHP Çalışma Ortamı ve Eklentileri", "pkgs": ["php", "php-mysql", "php-sqlite3", "php-mbstring", "php-xml", "php-curl", "php-zip", "php-intl", "libapache2-mod-php"]},
+    {"key": "mariadb", "name": "MariaDB Veritabanı Sunucusu", "pkgs": ["mariadb-server", "mariadb-client"]},
+    {"key": "phpmyadmin", "name": "phpMyAdmin Veritabanı Yönetimi", "pkgs": ["phpmyadmin"]},
+    {"key": "postfix", "name": "Postfix SMTP E-Posta Sunucusu", "pkgs": ["postfix"]},
+    {"key": "dovecot", "name": "Dovecot IMAP/POP3 Sunucusu", "pkgs": ["dovecot-core", "dovecot-imapd"]},
+    {"key": "roundcube", "name": "Roundcube Webmail İstemcisi", "pkgs": ["roundcube", "roundcube-sqlite3"]},
+    {"key": "security", "name": "OpenSSL ve Sistem Güvenlik Paketleri", "pkgs": ["openssl", "ca-certificates", "sqlite3"]}
+]
+
+results = []
+for comp in components:
+    installed_ver = "-"
+    candidate_ver = "-"
+    has_update = False
+    for pkg in comp["pkgs"]:
+        out = subprocess.run(["apt-cache", "policy", pkg], capture_output=True, text=True).stdout
+        inst, cand = "", ""
+        for line in out.splitlines():
+            s = line.strip()
+            if s.startswith("Installed:") or s.startswith("Kurulu:"):
+                inst = s.split(":", 1)[1].strip()
+            elif s.startswith("Candidate:") or s.startswith("Aday:"):
+                cand = s.split(":", 1)[1].strip()
+        if inst and inst not in ("(none)", "(yok)"):
+            if installed_ver == "-":
+                installed_ver = inst
+                candidate_ver = cand if cand else inst
+            if cand and cand not in ("(none)", "(yok)") and inst != cand:
+                has_update = True
+                installed_ver = inst
+                candidate_ver = cand
+    results.append({
+        "key": comp["key"],
+        "name": comp["name"],
+        "installed": installed_ver,
+        "candidate": candidate_ver,
+        "has_update": has_update
+    })
+
+with open("/var/lib/volhostlocal/updates/status.json", "w", encoding="utf-8") as f:
+    json.dump(results, f, ensure_ascii=False, indent=2)
+INNERPY
+        chown -R www-data:www-data /var/lib/volhostlocal/updates 2>/dev/null || true
+        ;;
+
+    update-component)
+        COMP=$(printf '%s' "$PARAM1" | tr -cd 'a-z0-9_-')
+        mkdir -p /var/lib/volhostlocal/updates
+        PKGS=""
+        case "$COMP" in
+            apache2) PKGS="apache2" ;;
+            php) PKGS="php php-mysql php-sqlite3 php-mbstring php-xml php-curl php-zip php-intl libapache2-mod-php" ;;
+            mariadb) PKGS="mariadb-server mariadb-client" ;;
+            phpmyadmin) PKGS="phpmyadmin" ;;
+            postfix) PKGS="postfix" ;;
+            dovecot) PKGS="dovecot-core dovecot-imapd" ;;
+            roundcube) PKGS="roundcube roundcube-sqlite3" ;;
+            security) PKGS="openssl ca-certificates sqlite3" ;;
+            *) exit 1 ;;
+        esac
+        echo "running" > /var/lib/volhostlocal/updates/job.state
+        chown -R www-data:www-data /var/lib/volhostlocal/updates 2>/dev/null || true
+        nohup bash -c "
+            {
+                echo '=== Bileşen Güncelleme Başlatıldı: ${COMP} ('\$(date '+%Y-%m-%d %H:%M:%S')') ==='
+                apt-get update -qq
+                DEBIAN_FRONTEND=noninteractive apt-get install -y --only-upgrade -o Dpkg::Options::='--force-confdef' -o Dpkg::Options::='--force-confold' ${PKGS}
+                /usr/share/volhostlocal/scripts/sys_helper.sh check-updates
+                echo '=== İşlem Tamamlandı ('\$(date '+%Y-%m-%d %H:%M:%S')') ==='
+            } > /var/lib/volhostlocal/updates/last_run.log 2>&1
+            echo 'idle' > /var/lib/volhostlocal/updates/job.state
+            chown -R www-data:www-data /var/lib/volhostlocal/updates 2>/dev/null || true
+        " >/dev/null 2>&1 &
+        ;;
+
+    update-all)
+        mkdir -p /var/lib/volhostlocal/updates
+        echo "running" > /var/lib/volhostlocal/updates/job.state
+        chown -R www-data:www-data /var/lib/volhostlocal/updates 2>/dev/null || true
+        nohup bash -c "
+            {
+                echo '=== Tüm Sistem Bileşenleri Güncelleniyor ('\$(date '+%Y-%m-%d %H:%M:%S')') ==='
+                apt-get update -qq
+                DEBIAN_FRONTEND=noninteractive apt-get install -y --only-upgrade -o Dpkg::Options::='--force-confdef' -o Dpkg::Options::='--force-confold' apache2 php php-mysql php-sqlite3 php-mbstring php-xml php-curl php-zip php-intl libapache2-mod-php mariadb-server mariadb-client phpmyadmin postfix dovecot-core dovecot-imapd roundcube roundcube-sqlite3 openssl ca-certificates sqlite3
+                /usr/share/volhostlocal/scripts/sys_helper.sh check-updates
+                echo '=== Tüm Güncellemeler Tamamlandı ('\$(date '+%Y-%m-%d %H:%M:%S')') ==='
+            } > /var/lib/volhostlocal/updates/last_run.log 2>&1
+            echo 'idle' > /var/lib/volhostlocal/updates/job.state
+            chown -R www-data:www-data /var/lib/volhostlocal/updates 2>/dev/null || true
+        " >/dev/null 2>&1 &
+        ;;
+
+    update-panel)
+        mkdir -p /var/lib/volhostlocal/updates
+        echo "running" > /var/lib/volhostlocal/updates/job.state
+        chown -R www-data:www-data /var/lib/volhostlocal/updates 2>/dev/null || true
+        nohup bash -c "
+            {
+                echo '=== VolHostLocal Panel Sürüm Denetimi ('\$(date '+%Y-%m-%d %H:%M:%S')') ==='
+                LATEST_URL=\$(curl -fsSL https://api.github.com/repos/teknologvolkanozdemir/vol-host-local/releases/latest | grep -oE 'https://[^"]+volhostlocal_[^"]+\.deb' | head -n 1)
+                if [ -n "\$LATEST_URL" ]; then
+                    echo "İndiriliyor: \$LATEST_URL"
+                    wget -q -O /tmp/volhostlocal_latest.deb "\$LATEST_URL"
+                    DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/volhostlocal_latest.deb
+                    rm -f /tmp/volhostlocal_latest.deb
+                    /usr/share/volhostlocal/scripts/setup-services.sh
+                else
+                    echo 'Yeni bir paket sürümü bulunamadı veya GitHub erişimi sağlanamadı.'
+                fi
+                echo '=== Panel Güncelleme İşlemi Tamamlandı ('\$(date '+%Y-%m-%d %H:%M:%S')') ==='
+            } > /var/lib/volhostlocal/updates/last_run.log 2>&1
+            echo 'idle' > /var/lib/volhostlocal/updates/job.state
+            chown -R www-data:www-data /var/lib/volhostlocal/updates 2>/dev/null || true
+        " >/dev/null 2>&1 &
+        ;;
+
+    set-auto-update)
+        MODE=$(printf '%s' "$PARAM1" | tr -cd 'a-z')
+        FREQ=$(printf '%s' "$PARAM2" | tr -cd 'a-z')
+        mkdir -p /var/lib/volhostlocal/updates
+        if [ "$MODE" = "auto" ]; then
+            case "$FREQ" in
+                weekly) CRON_EXPR="0 3 * * 0" ;;
+                monthly) CRON_EXPR="0 3 1 * *" ;;
+                *) FREQ="daily"; CRON_EXPR="0 3 * * *" ;;
+            esac
+            printf '%s
+' "${CRON_EXPR} root /usr/share/volhostlocal/scripts/sys_helper.sh update-all >/dev/null 2>&1" > /etc/cron.d/volhostlocal-auto-update
+            chmod 644 /etc/cron.d/volhostlocal-auto-update
+            printf '{"mode":"auto","freq":"%s"}
+' "$FREQ" > /var/lib/volhostlocal/updates/schedule.json
+        else
+            rm -f /etc/cron.d/volhostlocal-auto-update
+            printf '{"mode":"manual","freq":"daily"}
+' > /var/lib/volhostlocal/updates/schedule.json
+        fi
+        chown -R www-data:www-data /var/lib/volhostlocal/updates 2>/dev/null || true
+        ;;
+
 esac

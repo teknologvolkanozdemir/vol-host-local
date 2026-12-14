@@ -285,6 +285,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $db->prepare('DELETE FROM admin_notes WHERE id = ?')->execute([$nid]);
             $msg = 'Yönetici notu silindi.';
         }
+    } elseif ($action === 'check_updates') {
+        run_sys_helper(['check-updates']);
+        $msg = 'Sistem paket depoları tarandı ve güncel sürüm listesi yenilendi.';
+    } elseif ($action === 'update_component') {
+        $comp = preg_replace('/[^a-z0-9_-]/', '', $_POST['component'] ?? '');
+        if ($comp !== '') {
+            run_sys_helper(['update-component', $comp]);
+            $msg = 'Seçilen bileşen için güncelleme işlemi arka planda başlatıldı. İşlem durumunu aşağıdaki günlük alanından takip edebilirsiniz.';
+        }
+    } elseif ($action === 'update_all_components') {
+        run_sys_helper(['update-all']);
+        $msg = 'Tüm sistem bileşenleri için toplu güncelleme işlemi arka planda başlatıldı.';
+    } elseif ($action === 'update_panel_release') {
+        run_sys_helper(['update-panel']);
+        $msg = 'VolHostLocal panel sürüm denetimi ve güncelleme işlemi arka planda başlatıldı.';
+    } elseif ($action === 'save_auto_update') {
+        $mode = ($_POST['update_mode'] ?? 'manual') === 'auto' ? 'auto' : 'manual';
+        $freq = in_array($_POST['update_freq'] ?? 'daily', ['daily', 'weekly', 'monthly'], true) ? $_POST['update_freq'] : 'daily';
+        run_sys_helper(['set-auto-update', $mode, $freq]);
+        $msg = $mode === 'auto'
+            ? 'Otomatik sistem güncelleme zamanlayıcısı etkinleştirildi.'
+            : 'Otomatik güncelleme devre dışı bırakıldı; güncellemeler manuel onay ile gerçekleştirilecektir.';
     }
 }
 
@@ -293,6 +315,7 @@ $nav = $currentAdmin ? [
     'Kullanıcılar' => '/?page=users',
     'Yöneticiler' => '/?page=admins',
     'SSL Yönetimi' => '/?page=ssl',
+    'Sistem Güncellemeleri' => '/?page=updates',
     'Profilim' => '/?page=profile',
     'Notlar' => '/?page=notes',
     'Kullanıcı Paneli' => 'http://kullanici.vol',
@@ -479,6 +502,72 @@ if ($adminCount === 0) {
             echo '<textarea readonly aria-label="SSL Sertifika PEM İçeriği">' . htmlspecialchars($vInfo['pem']) . '</textarea></section>';
         }
     }
+} elseif ($page === 'updates') {
+    $updDir = '/var/lib/volhostlocal/updates';
+    $statusFile = $updDir . '/status.json';
+    $lastCheckFile = $updDir . '/last_check.txt';
+    $scheduleFile = $updDir . '/schedule.json';
+    $jobStateFile = $updDir . '/job.state';
+    $logFile = $updDir . '/last_run.log';
+
+    $items = is_file($statusFile) ? (json_decode((string)file_get_contents($statusFile), true) ?: []) : [];
+    $lastCheck = is_file($lastCheckFile) ? trim((string)file_get_contents($lastCheckFile)) : 'Henüz denetlenmedi';
+    $schedule = is_file($scheduleFile) ? (json_decode((string)file_get_contents($scheduleFile), true) ?: ['mode' => 'manual', 'freq' => 'daily']) : ['mode' => 'manual', 'freq' => 'daily'];
+    $jobState = is_file($jobStateFile) ? trim((string)file_get_contents($jobStateFile)) : 'idle';
+    $runLog = is_file($logFile) ? (string)file_get_contents($logFile) : 'Henüz kaydedilmiş bir güncelleme günlüğü bulunmamaktadır.';
+
+    if ($jobState === 'running') {
+        echo '<div class="alert alert-ok" role="status">Arka planda bir güncelleme görevi devam etmektedir. Sayfayı yenileyerek güncel durumu ve işlem günlüğünü izleyebilirsiniz.</div>';
+    }
+
+    echo '<section class="card"><h2>Sistem ve Yazılım Güncelleme Merkezi</h2>';
+    echo '<p>Son Depo Denetimi: <strong>' . htmlspecialchars($lastCheck) . '</strong> | Kurulu Panel Sürümü: <strong>v2.0.0</strong></p>';
+    echo '<div class="inline-form">';
+    echo '<form method="post" action="/?page=updates"><input type="hidden" name="action" value="check_updates"><button type="submit">Güncellemeleri Denetle</button></form>';
+    echo '<form method="post" action="/?page=updates"><input type="hidden" name="action" value="update_all_components"><button type="submit" class="secondary">Tüm Bileşenleri Güncelle</button></form>';
+    echo '<form method="post" action="/?page=updates"><input type="hidden" name="action" value="update_panel_release"><button type="submit" class="secondary">VolHostLocal Panelini Güncelle</button></form>';
+    echo '</div></section>';
+
+    echo '<section class="card"><h2>Sunucu Bileşenleri ve Sürüm Durumu</h2>';
+    if (empty($items)) {
+        echo '<p>Sürüm bilgilerini listelemek için <strong>Güncellemeleri Denetle</strong> düğmesine basınız.</p>';
+    } else {
+        echo '<table><thead><tr><th>Bileşen Adı</th><th>Mevcut Sürüm</th><th>Depodaki Sürüm</th><th>Durum</th><th>İşlem</th></tr></thead><tbody>';
+        foreach ($items as $it) {
+            $k = htmlspecialchars($it['key'] ?? '');
+            $nm = htmlspecialchars($it['name'] ?? '');
+            $inst = htmlspecialchars($it['installed'] ?? '-');
+            $cand = htmlspecialchars($it['candidate'] ?? '-');
+            $hasUpd = !empty($it['has_update']);
+            echo '<tr>';
+            echo '<td><strong>' . $nm . '</strong></td>';
+            echo '<td>' . $inst . '</td>';
+            echo '<td>' . $cand . '</td>';
+            echo '<td>' . ($hasUpd ? '<span class="badge-off">Güncelleme Mevcut</span>' : '<span class="badge-ok">Güncel</span>') . '</td>';
+            echo '<td><form method="post" action="/?page=updates"><input type="hidden" name="action" value="update_component"><input type="hidden" name="component" value="' . $k . '"><button type="submit">' . ($hasUpd ? 'Güncelle' : 'Yeniden Denetle / Yükselt') . '</button></form></td>';
+            echo '</tr>';
+        }
+        echo '</tbody></table>';
+    }
+    echo '</section>';
+
+    $curMode = ($schedule['mode'] ?? 'manual') === 'auto' ? 'auto' : 'manual';
+    $curFreq = $schedule['freq'] ?? 'daily';
+    echo '<section class="card"><h2>Otomatik Güncelleme Zamanlayıcısı</h2>';
+    echo '<form method="post" action="/?page=updates"><input type="hidden" name="action" value="save_auto_update">';
+    echo '<div class="form-group"><label for="upd_mode">Güncelleme Çalışma Modu</label><select id="upd_mode" name="update_mode">';
+    echo '<option value="manual"' . ($curMode === 'manual' ? ' selected' : '') . '>Manuel (Yalnızca yönetici onayı ile güncelle)</option>';
+    echo '<option value="auto"' . ($curMode === 'auto' ? ' selected' : '') . '>Otomatik (Belirlenen periyotta arka planda güncelle)</option>';
+    echo '</select></div>';
+    echo '<div class="form-group"><label for="upd_freq">Otomatik Güncelleme Periyodu (Saat 03:00)</label><select id="upd_freq" name="update_freq">';
+    echo '<option value="daily"' . ($curFreq === 'daily' ? ' selected' : '') . '>Her Gün (03:00)</option>';
+    echo '<option value="weekly"' . ($curFreq === 'weekly' ? ' selected' : '') . '>Haftalık (Pazar 03:00)</option>';
+    echo '<option value="monthly"' . ($curFreq === 'monthly' ? ' selected' : '') . '>Aylık (Ayın 1. Günü 03:00)</option>';
+    echo '</select></div>';
+    echo '<button type="submit">Zamanlayıcı Ayarlarını Kaydet</button></form></section>';
+
+    echo '<section class="card"><h2>Son Güncelleme İşlem Günlüğü</h2>';
+    echo '<textarea readonly aria-label="Son Güncelleme İşlem Günlüğü">' . htmlspecialchars($runLog) . '</textarea></section>';
 } elseif ($page === 'profile') {
     echo '<section class="card"><h2>Yönetici Profil Bilgileri</h2>';
     echo '<form method="post" action="/?page=profile"><input type="hidden" name="action" value="update_profile">';

@@ -185,3 +185,6 @@ for ini in /etc/php/*/apache2/conf.d; do
 done
 chmod -R 2775 /var/www/users 2>/dev/null || true
 systemctl reload apache2 2>/dev/null || true
+
+mkdir -p /var/lib/volhostlocal/updates
+chown -R www-data:www-data /var/lib/volhostlocal/updates 2>/dev/null || true

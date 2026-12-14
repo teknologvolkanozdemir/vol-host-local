@@ -2,7 +2,7 @@
 
 **VolHostLocal**, 64-bit Raspberry Pi OS (Debian Trixie / Bookworm tabanlı ARM64 sistemler) üzerinde yerel web geliştirme ve sunucu simülasyonu için tasarlanmış, açık kaynaklı yerel hosting ve e-posta kontrol panelidir.
 
-Tek bir `.deb` paketi kurulumuyla Apache, PHP, MariaDB, phpMyAdmin, Postfix, Dovecot, Roundcube Webmail ve yerel Root CA destekli SSL altyapısını otomatik olarak yapılandırır; yerel alan adları, HTTPS desteği, çok kullanıcılı kontrol paneli ve yerel e-posta trafiği için sıfır el müdahalesiyle tam teşekküllü bir geliştirme ortamı sunar.
+Tek bir `.deb` paketi kurulumuyla Apache, PHP, MariaDB, phpMyAdmin, Postfix, Dovecot, Roundcube Webmail, yerel Root CA destekli SSL altyapısı ve yerleşik **Sistem Güncelleme Merkezi** bileşenlerini otomatik olarak yapılandırır; yerel alan adları, HTTPS desteği, çok kullanıcılı kontrol paneli ve yerel e-posta trafiği için sıfır el müdahalesiyle tam teşekküllü bir geliştirme ortamı sunar.
 
 ---
 
@@ -10,6 +10,7 @@ Tek bir `.deb` paketi kurulumuyla Apache, PHP, MariaDB, phpMyAdmin, Postfix, Dov
 
 * **Çok Kullanıcılı ve Sekmeli Kontrol Paneli (`http://volhost.vol` ve `http://kullanici.vol`):** Sistem yöneticisi ve kullanıcı hesapları oluşturma, yönetici kullanıcı adı/parolasını güncelleme, kullanıcı hesaplarını ve kotalarını düzenleme.
 * **Yerel Kök Sertifika Otoritesi (Root CA) ve SSL Yönetimi (`/?page=ssl`):** Sunucuda otomatik oluşturulan `VolHostLocal Yerel Root CA` ile hem sistem panellerini hem de tüm kullanıcı `.vol` alan adlarını 10 yıllık (3650 gün) SAN destekli sertifikalarla imzalama, Apache `*:443` sanal konak otomasyonu, isteğe bağlı `HTTP -> HTTPS` zorunlu yönlendirme, tam HTTPS oturum uyumu ve tek tıkla `volhostlocal-rootCA.crt` kök sertifikası indirme.
+* **Sistem ve Yazılım Güncelleme Merkezi (`/?page=updates`):** Apache2, PHP ve eklentileri, MariaDB, phpMyAdmin, Postfix, Dovecot, Roundcube ve OpenSSL/güvenlik paketlerinin mevcut ve depodaki güncel sürümlerini denetleme; tekil bileşen güncelleme, tüm bileşenleri toplu güncelleme, GitHub Releases üzerinden VolHostLocal panel sürümünü tek tıkla yükseltme ve günlük/haftalık/aylık otomatik güncelleme zamanlayıcısı (`/etc/cron.d/volhostlocal-auto-update`).
 * **Sınırsız Kaynak Kotaları:** Web sitesi ve e-posta oluşturma kotalarında `0` değeri ile sınırsız kullanım desteği; sınırsız MariaDB veritabanı oluşturma.
 * **Canlı Sistem ve Sunucu Bilgileri:** İşlemci (CPU) modeli ve çekirdek sayısı, anlık CPU sıcaklığı, bellek (RAM) ve disk kullanımı, çalışma süresi (uptime), sistem yükü (load), yerel IP adresleri ve servis (`Apache2`, `MariaDB`, `Postfix`, `Dovecot`) durumlarının anlık takibi.
 * **Yönetici Notları:** Sunucu bakım kayıtları ve proje notlarının eklenip düzenlenebildiği SQLite tabanlı not yönetimi modülü.
@@ -33,12 +34,12 @@ Tek bir `.deb` paketi kurulumuyla Apache, PHP, MariaDB, phpMyAdmin, Postfix, Dov
 
 ### 1. Sıfırdan Kurulum
 
-GitHub Releases sayfasından en güncel `v1.0.5` paketini indirip bağımlılıklarıyla birlikte kurun:
+GitHub Releases sayfasından en güncel `v2.0.0` paketini indirip bağımlılıklarıyla birlikte kurun:
 
-    wget -O /tmp/volhostlocal_1.0.5_all.deb https://github.com/teknologvolkanozdemir/vol-host-local/releases/download/v1.0.5/volhostlocal_1.0.5_all.deb
+    wget -O /tmp/volhostlocal_2.0.0_all.deb https://github.com/teknologvolkanozdemir/vol-host-local/releases/download/v2.0.0/volhostlocal_2.0.0_all.deb
     sudo apt update
-    sudo DEBIAN_FRONTEND=noninteractive apt install -y /tmp/volhostlocal_1.0.5_all.deb
-    rm -f /tmp/volhostlocal_1.0.5_all.deb
+    sudo DEBIAN_FRONTEND=noninteractive apt install -y /tmp/volhostlocal_2.0.0_all.deb
+    rm -f /tmp/volhostlocal_2.0.0_all.deb
 
 ### 2. Servisleri Başlatın ve Otomatik Başlatmayı Etkinleştirin
 
@@ -48,11 +49,17 @@ Kurulum sonrası arka plan servislerini yapılandırmak ve sistem açılışınd
     mkdir -p ~/.config/autostart
     cp /usr/share/applications/volhostlocal.desktop ~/.config/autostart/volhostlocal.desktop
 
-### 3. Mevcut Kurulumu Güncelleme ve Sistem Panellerinde SSL Etkinleştirme
+### 3. Mevcut Kurulumu v2.0.0 Sürümüne Yükseltme (Verileri Koruyarak)
 
-Önceki sürümlerden yükseltme yaparken paketi yeniden kurmak ve tüm sistem panelleri (`volhost.vol`, `kullanici.vol`, `phpmyadmin.vol`, `webmail.vol`) için Root CA imzalı SSL sertifikalarını tek seferde oluşturmak için aşağıdaki komutu çalıştırın:
+Mevcut kullanıcı hesaplarını ve veritabanlarını koruyarak paketi güncellemek ve sistem panellerinde (`volhost.vol`, `kullanici.vol`, `phpmyadmin.vol`, `webmail.vol`) Root CA imzalı SSL sertifikalarını etkinleştirmek için aşağıdaki komutu çalıştırın:
 
-    for s in volhost.vol kullanici.vol phpmyadmin.vol webmail.vol; do sudo a2dissite "${s}-ssl.conf" 2>/dev/null || true; sudo rm -f "/etc/apache2/sites-available/${s}-ssl.conf"; done && wget -O /tmp/volhostlocal_1.0.5_all.deb https://github.com/teknologvolkanozdemir/vol-host-local/releases/download/v1.0.5/volhostlocal_1.0.5_all.deb && sudo DEBIAN_FRONTEND=noninteractive apt install --reinstall -y /tmp/volhostlocal_1.0.5_all.deb && rm -f /tmp/volhostlocal_1.0.5_all.deb && sudo /usr/share/volhostlocal/scripts/setup-services.sh && sudo /usr/share/volhostlocal/scripts/sys_helper.sh issue-ssl volhost.vol 0 && sudo /usr/share/volhostlocal/scripts/sys_helper.sh issue-ssl kullanici.vol 0 && sudo /usr/share/volhostlocal/scripts/sys_helper.sh issue-ssl phpmyadmin.vol 0 && sudo /usr/share/volhostlocal/scripts/sys_helper.sh issue-ssl webmail.vol 0
+    for s in volhost.vol kullanici.vol phpmyadmin.vol webmail.vol; do sudo a2dissite "${s}-ssl.conf" 2>/dev/null || true; sudo rm -f "/etc/apache2/sites-available/${s}-ssl.conf"; done && wget -O /tmp/volhostlocal_2.0.0_all.deb https://github.com/teknologvolkanozdemir/vol-host-local/releases/download/v2.0.0/volhostlocal_2.0.0_all.deb && sudo DEBIAN_FRONTEND=noninteractive apt install --reinstall -y /tmp/volhostlocal_2.0.0_all.deb && rm -f /tmp/volhostlocal_2.0.0_all.deb && sudo /usr/share/volhostlocal/scripts/setup-services.sh && sudo /usr/share/volhostlocal/scripts/sys_helper.sh issue-ssl volhost.vol 0 && sudo /usr/share/volhostlocal/scripts/sys_helper.sh issue-ssl kullanici.vol 0 && sudo /usr/share/volhostlocal/scripts/sys_helper.sh issue-ssl phpmyadmin.vol 0 && sudo /usr/share/volhostlocal/scripts/sys_helper.sh issue-ssl webmail.vol 0
+
+### 4. Eski Kurulumu Tamamen Temizleyip v2.0.0 Sürümünü Sıfırdan Kurma
+
+Önceki kurulumu ve kalıntılarını tamamen kaldırıp temiz bir başlangıç yapmak için aşağıdaki komutu çalıştırın:
+
+    for s in volhost.vol kullanici.vol phpmyadmin.vol webmail.vol; do sudo a2dissite "${s}" "${s}-ssl" 2>/dev/null || true; sudo rm -f "/etc/apache2/sites-available/${s}.conf" "/etc/apache2/sites-available/${s}-ssl.conf"; done && sudo apt remove --purge -y volhostlocal || true && sudo rm -rf /var/lib/volhostlocal /etc/volhostlocal /usr/share/volhostlocal && sudo systemctl restart apache2 && wget -O /tmp/volhostlocal_2.0.0_all.deb https://github.com/teknologvolkanozdemir/vol-host-local/releases/download/v2.0.0/volhostlocal_2.0.0_all.deb && sudo apt update && sudo DEBIAN_FRONTEND=noninteractive apt install -y /tmp/volhostlocal_2.0.0_all.deb && rm -f /tmp/volhostlocal_2.0.0_all.deb && sudo /usr/share/volhostlocal/scripts/setup-services.sh && sudo /usr/share/volhostlocal/scripts/sys_helper.sh issue-ssl volhost.vol 0 && sudo /usr/share/volhostlocal/scripts/sys_helper.sh issue-ssl kullanici.vol 0 && sudo /usr/share/volhostlocal/scripts/sys_helper.sh issue-ssl phpmyadmin.vol 0 && sudo /usr/share/volhostlocal/scripts/sys_helper.sh issue-ssl webmail.vol 0
 
 ---
 
@@ -76,7 +83,7 @@ Kurulum tamamlandıktan sonra tarayıcınızdan ve SFTP istemcinizden aşağıda
 
 | Hizmet | Yerel Adres / Yol | Varsayılan Erişim / Açıklama |
 | :--- | :--- | :--- |
-| **Ana Yönetim Paneli** | `http://volhost.vol` / `https://volhost.vol` | İlk girişte belirlenen yönetici hesabı ile sistem, kullanıcı, Root CA ve SSL yönetimi |
+| **Ana Yönetim Paneli** | `http://volhost.vol` / `https://volhost.vol` | İlk girişte belirlenen yönetici hesabı ile sistem, kullanıcı, Root CA, SSL ve güncelleme yönetimi |
 | **Kullanıcı Kontrol Paneli** | `http://kullanici.vol` / `https://kullanici.vol` | Alan adı, veritabanı, e-posta hesabı, SSL ve profil yönetimi |
 | **Webmail (Roundcube)** | `http://webmail.vol` / `https://webmail.vol` | Oluşturulan `ornek@alanadi.vol` hesapları ile web posta erişimi |
 | **phpMyAdmin** | `http://phpmyadmin.vol` / `https://phpmyadmin.vol` | Ana giriş: Kullanıcı adı `root` / Şifre `root` (veya kullanıcı veritabanı bilgileri) |
