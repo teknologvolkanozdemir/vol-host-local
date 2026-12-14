@@ -285,6 +285,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $db->prepare('DELETE FROM admin_notes WHERE id = ?')->execute([$nid]);
             $msg = 'Yönetici notu silindi.';
         }
+    } elseif ($action === 'fix_all_permissions') {
+        run_sys_helper(['fix-permissions']);
+        $msg = 'Tüm kullanıcı web dizinlerinin sahiplik ve POSIX ACL yazma izinleri WordPress uyumlu biçimde onarıldı.';
     } elseif ($action === 'check_updates') {
         run_sys_helper(['check-updates']);
         $msg = 'Sistem paket depoları tarandı ve güncel sürüm listesi yenilendi.';
@@ -521,11 +524,12 @@ if ($adminCount === 0) {
     }
 
     echo '<section class="card"><h2>Sistem ve Yazılım Güncelleme Merkezi</h2>';
-    echo '<p>Son Depo Denetimi: <strong>' . htmlspecialchars($lastCheck) . '</strong> | Kurulu Panel Sürümü: <strong>v2.0.0</strong></p>';
+    echo '<p>Son Depo Denetimi: <strong>' . htmlspecialchars($lastCheck) . '</strong> | Kurulu Panel Sürümü: <strong>v5.0.0</strong></p>';
     echo '<div class="inline-form">';
     echo '<form method="post" action="/?page=updates"><input type="hidden" name="action" value="check_updates"><button type="submit">Güncellemeleri Denetle</button></form>';
     echo '<form method="post" action="/?page=updates"><input type="hidden" name="action" value="update_all_components"><button type="submit" class="secondary">Tüm Bileşenleri Güncelle</button></form>';
-    echo '<form method="post" action="/?page=updates"><input type="hidden" name="action" value="update_panel_release"><button type="submit" class="secondary">VolHostLocal Panelini Güncelle</button></form>';
+    echo '<form method="post" action="/?page=updates"><input type="hidden" name="action" value="update_panel_release"><button type="submit" class="secondary">VolHostLocal Panelini Güncelle</button></form>
+    <form method="post" action="/?page=updates"><input type="hidden" name="action" value="fix_all_permissions"><button type="submit" class="secondary">Site Dosya İzinlerini Onar</button></form>';
     echo '</div></section>';
 
     echo '<section class="card"><h2>Sunucu Bileşenleri ve Sürüm Durumu</h2>';

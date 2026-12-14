@@ -148,6 +148,11 @@ fi
 systemctl enable apache2 mariadb postfix dovecot >/dev/null 2>&1 || true
 a2enmod ssl rewrite >/dev/null 2>&1 || true
 for ssl_conf in /etc/apache2/sites-enabled/*-ssl.conf; do if [ -f "$ssl_conf" ]; then cert_path=$(awk '/SSLCertificateFile/ {print $2; exit}' "$ssl_conf"); if [ -n "$cert_path" ] && [ ! -f "$cert_path" ]; then site_name=$(basename "$ssl_conf" .conf); a2dissite "$site_name" >/dev/null 2>&1 || true; rm -f "/etc/apache2/sites-available/${site_name}.conf"; fi; fi; done
+
+mkdir -p /usr/share/volhostlocal
+printf "<?php\nif (!defined('FS_METHOD')) { define('FS_METHOD', 'direct'); }\n" > /usr/share/volhostlocal/wp-direct.php
+for c in /etc/php/*/apache2/conf.d /etc/php/*/cli/conf.d; do [ -d "$c" ] && (grep -q "auto_prepend_file" "$c/99-volhostlocal.ini" 2>/dev/null || echo "auto_prepend_file = /usr/share/volhostlocal/wp-direct.php" >> "$c/99-volhostlocal.ini"); done
+
 systemctl restart apache2 mariadb postfix dovecot || true
 
 setfacl -R -m u:www-data:rwx -m d:u:www-data:rwx /var/www/users 2>/dev/null || true
@@ -188,3 +193,17 @@ systemctl reload apache2 2>/dev/null || true
 
 mkdir -p /var/lib/volhostlocal/updates
 chown -R www-data:www-data /var/lib/volhostlocal/updates 2>/dev/null || true
+
+mkdir -p /var/www/users
+chown -R www-data:www-data /var/www/users
+find /var/www/users -type d -exec chmod 2775 {} + 2>/dev/null || true
+find /var/www/users -type f -exec chmod 664 {} + 2>/dev/null || true
+setfacl -R -m u:www-data:rwX,g:www-data:rwX /var/www/users 2>/dev/null || true
+setfacl -R -d -m u:www-data:rwX,g:www-data:rwX /var/www/users 2>/dev/null || true
+for c in /etc/php/*/apache2/conf.d /etc/php/*/cli/conf.d; do [ -d "$c" ] && printf "memory_limit = 512M\nupload_max_filesize = 256M\npost_max_size = 256M\nmax_execution_time = 300\nmax_input_vars = 5000\nopcache.enable = 1\nopcache.memory_consumption = 128\nopcache.max_accelerated_files = 10000\nopcache.revalidate_freq = 2\n" > "$c/99-volhostlocal.ini"; done
+
+mkdir -p /usr/share/volhostlocal
+printf "<?php\nif (!defined('FS_METHOD')) { define('FS_METHOD', 'direct'); }\n" > /usr/share/volhostlocal/wp-direct.php
+for c in /etc/php/*/apache2/conf.d /etc/php/*/cli/conf.d; do [ -d "$c" ] && (grep -q "auto_prepend_file" "$c/99-volhostlocal.ini" 2>/dev/null || echo "auto_prepend_file = /usr/share/volhostlocal/wp-direct.php" >> "$c/99-volhostlocal.ini"); done
+
+systemctl restart apache2 2>/dev/null || true

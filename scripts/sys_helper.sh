@@ -80,13 +80,15 @@ VHOST
     CustomLog \${APACHE_LOG_DIR}/${DOMAIN}_ssl_access.log combined
 </VirtualHost>
 SVHOST
+        chown -R www-data:www-data /var/www/users && find /var/www/users -type d -exec chmod 2775 {} + 2>/dev/null || true && setfacl -R -m u:www-data:rwX,g:www-data:rwX /var/www/users 2>/dev/null || true && setfacl -R -d -m u:www-data:rwX,g:www-data:rwX /var/www/users 2>/dev/null || true
         a2ensite "${DOMAIN}-ssl.conf" >/dev/null 2>&1 || true
     else
         a2dissite "${DOMAIN}-ssl.conf" >/dev/null 2>&1 || true
         rm -f "/etc/apache2/sites-available/${DOMAIN}-ssl.conf"
     fi
 
-    a2ensite "${DOMAIN}.conf" >/dev/null 2>&1 || true
+    chown -R www-data:www-data /var/www/users && find /var/www/users -type d -exec chmod 2775 {} + 2>/dev/null || true && setfacl -R -m u:www-data:rwX,g:www-data:rwX /var/www/users 2>/dev/null || true && setfacl -R -d -m u:www-data:rwX,g:www-data:rwX /var/www/users 2>/dev/null || true
+        a2ensite "${DOMAIN}.conf" >/dev/null 2>&1 || true
 }
 
 resolve_docroot() {
@@ -233,7 +235,8 @@ EXT
     CustomLog \${APACHE_LOG_DIR}/${DOMAIN}_ssl_access.log combined
 </VirtualHost>
 SYSSSL
-            a2ensite "${DOMAIN}-ssl.conf" >/dev/null 2>&1 || true
+            chown -R www-data:www-data /var/www/users && find /var/www/users -type d -exec chmod 2775 {} + 2>/dev/null || true && setfacl -R -m u:www-data:rwX,g:www-data:rwX /var/www/users 2>/dev/null || true && setfacl -R -d -m u:www-data:rwX,g:www-data:rwX /var/www/users 2>/dev/null || true
+        a2ensite "${DOMAIN}-ssl.conf" >/dev/null 2>&1 || true
         else
             write_site_vhost "$DOMAIN" "$DOC_ROOT" "$FORCE_HTTPS"
         fi
@@ -350,13 +353,13 @@ import json, subprocess
 
 components = [
     {"key": "apache2", "name": "Apache2 Web Sunucusu", "pkgs": ["apache2"]},
-    {"key": "php", "name": "PHP Çalışma Ortamı ve Eklentileri", "pkgs": ["php", "php-mysql", "php-sqlite3", "php-mbstring", "php-xml", "php-curl", "php-zip", "php-intl", "libapache2-mod-php"]},
+    {"key": "php", "name": "PHP Çalışma Ortamı ve Eklentileri", "pkgs": ["php", "php-mysql", "php-sqlite3", "php-mbstring", "php-xml", "php-curl", "php-zip", "php-intl", "php-imagick", "php-opcache", "php-redis", "php-gd", "php-bcmath", "php-exif", "libapache2-mod-php"]},
     {"key": "mariadb", "name": "MariaDB Veritabanı Sunucusu", "pkgs": ["mariadb-server", "mariadb-client"]},
     {"key": "phpmyadmin", "name": "phpMyAdmin Veritabanı Yönetimi", "pkgs": ["phpmyadmin"]},
     {"key": "postfix", "name": "Postfix SMTP E-Posta Sunucusu", "pkgs": ["postfix"]},
     {"key": "dovecot", "name": "Dovecot IMAP/POP3 Sunucusu", "pkgs": ["dovecot-core", "dovecot-imapd"]},
     {"key": "roundcube", "name": "Roundcube Webmail İstemcisi", "pkgs": ["roundcube", "roundcube-sqlite3"]},
-    {"key": "security", "name": "OpenSSL ve Sistem Güvenlik Paketleri", "pkgs": ["openssl", "ca-certificates", "sqlite3"]}
+    {"key": "security", "name": "OpenSSL ve Sistem Güvenlik Paketleri", "pkgs": ["openssl", "ca-certificates", "sqlite3", "acl"]}
 ]
 
 results = []
@@ -401,13 +404,13 @@ INNERPY
         PKGS=""
         case "$COMP" in
             apache2) PKGS="apache2" ;;
-            php) PKGS="php php-mysql php-sqlite3 php-mbstring php-xml php-curl php-zip php-intl libapache2-mod-php" ;;
+            php) PKGS="php php-mysql php-sqlite3 php-mbstring php-xml php-curl php-zip php-intl php-imagick php-opcache php-redis php-gd php-bcmath php-exif libapache2-mod-php" ;;
             mariadb) PKGS="mariadb-server mariadb-client" ;;
             phpmyadmin) PKGS="phpmyadmin" ;;
             postfix) PKGS="postfix" ;;
             dovecot) PKGS="dovecot-core dovecot-imapd" ;;
             roundcube) PKGS="roundcube roundcube-sqlite3" ;;
-            security) PKGS="openssl ca-certificates sqlite3" ;;
+            security) PKGS="openssl ca-certificates sqlite3 acl" ;;
             *) exit 1 ;;
         esac
         echo "running" > /var/lib/volhostlocal/updates/job.state
@@ -433,7 +436,7 @@ INNERPY
             {
                 echo '=== Tüm Sistem Bileşenleri Güncelleniyor ('\$(date '+%Y-%m-%d %H:%M:%S')') ==='
                 apt-get update -qq
-                DEBIAN_FRONTEND=noninteractive apt-get install -y --only-upgrade -o Dpkg::Options::='--force-confdef' -o Dpkg::Options::='--force-confold' apache2 php php-mysql php-sqlite3 php-mbstring php-xml php-curl php-zip php-intl libapache2-mod-php mariadb-server mariadb-client phpmyadmin postfix dovecot-core dovecot-imapd roundcube roundcube-sqlite3 openssl ca-certificates sqlite3
+                DEBIAN_FRONTEND=noninteractive apt-get install -y --only-upgrade -o Dpkg::Options::='--force-confdef' -o Dpkg::Options::='--force-confold' apache2 php php-mysql php-sqlite3 php-mbstring php-xml php-curl php-zip php-intl php-imagick php-opcache php-redis php-gd php-bcmath php-exif libapache2-mod-php mariadb-server mariadb-client phpmyadmin postfix dovecot-core dovecot-imapd roundcube roundcube-sqlite3 openssl ca-certificates sqlite3 acl
                 /usr/share/volhostlocal/scripts/sys_helper.sh check-updates
                 echo '=== Tüm Güncellemeler Tamamlandı ('\$(date '+%Y-%m-%d %H:%M:%S')') ==='
             } > /var/lib/volhostlocal/updates/last_run.log 2>&1
@@ -487,6 +490,16 @@ INNERPY
 ' > /var/lib/volhostlocal/updates/schedule.json
         fi
         chown -R www-data:www-data /var/lib/volhostlocal/updates 2>/dev/null || true
+        ;;
+
+
+    fix-permissions)
+        mkdir -p /var/www/users
+        chown -R www-data:www-data /var/www/users
+        find /var/www/users -type d -exec chmod 2775 {} + 2>/dev/null || true
+        find /var/www/users -type f -exec chmod 664 {} + 2>/dev/null || true
+        setfacl -R -m u:www-data:rwX,g:www-data:rwX /var/www/users 2>/dev/null || true
+        setfacl -R -d -m u:www-data:rwX,g:www-data:rwX /var/www/users 2>/dev/null || true
         ;;
 
 esac
