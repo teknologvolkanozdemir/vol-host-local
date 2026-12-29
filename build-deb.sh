@@ -20,7 +20,8 @@ cp scripts/sys_helper.sh "$PKG_DIR/usr/share/volhostlocal/scripts/sys_helper.sh"
 cp scripts/setup-services.sh "$PKG_DIR/usr/share/volhostlocal/scripts/setup-services.sh"
 chmod 755 "$PKG_DIR/usr/share/volhostlocal/scripts/"*.sh
 
-cp -r web/* "$PKG_DIR/usr/share/volhostlocal/web/"
+cp web/common.php "$PKG_DIR/usr/share/volhostlocal/web/common.php"
+cp -r web/admin web/user "$PKG_DIR/usr/share/volhostlocal/web/"
 
 cat << 'DESKTOP' > "$PKG_DIR/usr/share/applications/volhostlocal.desktop"
 [Desktop Entry]
@@ -40,7 +41,7 @@ Version: 5.0.0
 Section: web
 Priority: optional
 Architecture: all
-Depends: python3, python3-gi, gir1.2-gtk-3.0, apache2, mariadb-server, php, php-mysql, php-sqlite3, php-mbstring, php-xml, php-curl, php-zip, php-intl, php-imagick, php-opcache, php-redis, php-gd, php-bcmath, php-exif, acl, phpmyadmin, postfix, dovecot-core, dovecot-imapd, roundcube, roundcube-sqlite3, sqlite3, openssl, pkexec
+Depends: python3, python3-gi, gir1.2-gtk-3.0, apache2, mariadb-server, php, php-mysql, php-sqlite3, php-mbstring, php-xml, php-curl, php-zip, php-intl, php-imagick, php-opcache, php-redis, php-gd, php-bcmath, php-exif, acl, phpmyadmin, postfix, dovecot-core, dovecot-imapd, roundcube, roundcube-sqlite3, sqlite3, openssl, pkexec, curl, wget
 Maintainer: Volkan Ozdemir <info@volkan-ozdemir.com.tr>
 Description: Raspberry Pi OS icin cok kullanicili, kota yonetimli ve Roundcube webmail destekli yerel hosting kontrol paneli.
 CONTROL

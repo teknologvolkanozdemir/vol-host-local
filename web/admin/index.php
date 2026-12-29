@@ -29,7 +29,7 @@ if (!empty($_SESSION['volhost_admin_id'])) {
 }
 
 $page = $_GET['page'] ?? 'system';
-$allowedPages = ['system', 'users', 'admins', 'ssl', 'profile', 'notes'];
+$allowedPages = ['system', 'users', 'admins', 'ssl', 'updates', 'profile', 'notes'];
 if (!in_array($page, $allowedPages, true)) {
     $page = 'system';
 }
@@ -37,7 +37,9 @@ if (!in_array($page, $allowedPages, true)) {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
 
-    if ($action === 'setup_admin' && $adminCount === 0) {
+    if (!verify_csrf()) {
+        $err = 'Güvenlik doğrulaması (CSRF) başarısız oldu. Lütfen sayfayı yenileyip tekrar deneyiniz.';
+    } elseif ($action === 'setup_admin' && $adminCount === 0) {
         $u = strtolower(preg_replace('/[^a-z0-9_]/', '', $_POST['username'] ?? ''));
         $p = $_POST['password'] ?? '';
         if ($u === '' || strlen($p) < 4) {
@@ -45,6 +47,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $stmt = $db->prepare('INSERT INTO admin_auth (id, username, password_hash) VALUES (1, ?, ?)');
             $stmt->execute([$u, hash_pbkdf2_str($p)]);
+            session_regenerate_id(true);
             $_SESSION['volhost_admin_id'] = 1;
             $_SESSION['volhost_admin'] = $u;
             header('Location: /?page=system');
@@ -57,6 +60,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $st->execute([$u]);
         $row = $st->fetch();
         if ($row && verify_pbkdf2($p, $row['password_hash'])) {
+            session_regenerate_id(true);
             $_SESSION['volhost_admin_id'] = (int)$row['id'];
             $_SESSION['volhost_admin'] = $row['username'];
             header('Location: /?page=system');
@@ -227,7 +231,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $sysDomains = ['volhost.vol', 'kullanici.vol', 'phpmyadmin.vol', 'webmail.vol'];
             $chkSite = $db->prepare('SELECT COUNT(*) FROM sites WHERE domain = ?');
             $chkSite->execute([$domain]);
-            if ($domain === '' || (!in_array($domain, $sysDomains, true) && (int)$chkSite->fetchColumn() === 0)) {
+            if (!is_valid_domain($domain) || (!in_array($domain, $sysDomains, true) && (int)$chkSite->fetchColumn() === 0)) {
                 $err = 'Geçerli bir alan adı seçiniz.';
             } else {
                 if (in_array($domain, $sysDomains, true)) {
@@ -244,14 +248,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $page = 'ssl';
             $domain = strtolower(preg_replace('/[^a-z0-9.-]/', '', $_POST['domain'] ?? ''));
             $forceHttps = !empty($_POST['force_https']) ? 1 : 0;
-            if (run_helper('toggle-ssl-redirect', $domain, (string)$forceHttps)) {
+            if (is_valid_domain($domain) && run_helper('toggle-ssl-redirect', $domain, (string)$forceHttps)) {
                 $db->prepare('UPDATE ssl_certs SET force_https = ? WHERE domain = ?')->execute([$forceHttps, $domain]);
                 $msg = "{$domain} için HTTPS yönlendirme ayarı güncellendi.";
             }
         } elseif ($action === 'remove_ssl') {
             $page = 'ssl';
             $domain = strtolower(preg_replace('/[^a-z0-9.-]/', '', $_POST['domain'] ?? ''));
-            if ($domain !== '') {
+            if (is_valid_domain($domain)) {
                 run_helper('remove-ssl', $domain);
                 $db->prepare('DELETE FROM ssl_certs WHERE domain = ?')->execute([$domain]);
                 $msg = "{$domain} alan adının SSL sertifikası kaldırıldı.";
@@ -284,35 +288,60 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $nid = (int)($_POST['note_id'] ?? 0);
             $db->prepare('DELETE FROM admin_notes WHERE id = ?')->execute([$nid]);
             $msg = 'Yönetici notu silindi.';
+        } elseif ($action === 'fix_all_permissions') {
+            $page = 'updates';
+            if (run_helper('fix-permissions')) {
+                $msg = 'Tüm kullanıcı web dizinlerinin sahiplik ve POSIX ACL yazma izinleri WordPress uyumlu biçimde onarıldı.';
+            } else {
+                $err = 'Dosya izinleri onarılırken bir hata oluştu.';
+            }
+        } elseif ($action === 'check_updates') {
+            $page = 'updates';
+            if (run_helper('check-updates')) {
+                $msg = 'Sistem paket depoları tarandı ve güncel sürüm listesi yenilendi.';
+            } else {
+                $err = 'Sistem paket depoları taranırken bir hata oluştu.';
+            }
+        } elseif ($action === 'update_component') {
+            $page = 'updates';
+            $comp = preg_replace('/[^a-z0-9_-]/', '', $_POST['component'] ?? '');
+            if ($comp !== '') {
+                if (run_helper('update-component', $comp)) {
+                    $msg = 'Seçilen bileşen için güncelleme işlemi arka planda başlatıldı. İşlem durumunu aşağıdaki günlük alanından takip edebilirsiniz.';
+                } else {
+                    $err = 'Seçilen bileşen için güncelleme başlatılamadı.';
+                }
+            }
+        } elseif ($action === 'update_all_components') {
+            $page = 'updates';
+            if (run_helper('update-all')) {
+                $msg = 'Tüm sistem bileşenleri için toplu güncelleme işlemi arka planda başlatıldı.';
+            } else {
+                $err = 'Toplu güncelleme işlemi başlatılamadı.';
+            }
+        } elseif ($action === 'update_panel_release') {
+            $page = 'updates';
+            if (run_helper('update-panel')) {
+                $msg = 'VolHostLocal panel sürüm denetimi ve güncelleme işlemi arka planda başlatıldı.';
+            } else {
+                $err = 'Panel güncelleme işlemi başlatılamadı.';
+            }
+        } elseif ($action === 'save_auto_update') {
+            $page = 'updates';
+            $mode = ($_POST['update_mode'] ?? 'manual') === 'auto' ? 'auto' : 'manual';
+            $freq = in_array($_POST['update_freq'] ?? 'daily', ['daily', 'weekly', 'monthly'], true) ? $_POST['update_freq'] : 'daily';
+            if (run_helper('set-auto-update', $mode, $freq)) {
+                $msg = $mode === 'auto'
+                    ? 'Otomatik sistem güncelleme zamanlayıcısı etkinleştirildi.'
+                    : 'Otomatik güncelleme devre dışı bırakıldı; güncellemeler manuel onay ile gerçekleştirilecektir.';
+            } else {
+                $err = 'Otomatik güncelleme zamanlayıcısı kaydedilemedi.';
+            }
         }
-    } elseif ($action === 'fix_all_permissions') {
-        run_sys_helper(['fix-permissions']);
-        $msg = 'Tüm kullanıcı web dizinlerinin sahiplik ve POSIX ACL yazma izinleri WordPress uyumlu biçimde onarıldı.';
-    } elseif ($action === 'check_updates') {
-        run_sys_helper(['check-updates']);
-        $msg = 'Sistem paket depoları tarandı ve güncel sürüm listesi yenilendi.';
-    } elseif ($action === 'update_component') {
-        $comp = preg_replace('/[^a-z0-9_-]/', '', $_POST['component'] ?? '');
-        if ($comp !== '') {
-            run_sys_helper(['update-component', $comp]);
-            $msg = 'Seçilen bileşen için güncelleme işlemi arka planda başlatıldı. İşlem durumunu aşağıdaki günlük alanından takip edebilirsiniz.';
-        }
-    } elseif ($action === 'update_all_components') {
-        run_sys_helper(['update-all']);
-        $msg = 'Tüm sistem bileşenleri için toplu güncelleme işlemi arka planda başlatıldı.';
-    } elseif ($action === 'update_panel_release') {
-        run_sys_helper(['update-panel']);
-        $msg = 'VolHostLocal panel sürüm denetimi ve güncelleme işlemi arka planda başlatıldı.';
-    } elseif ($action === 'save_auto_update') {
-        $mode = ($_POST['update_mode'] ?? 'manual') === 'auto' ? 'auto' : 'manual';
-        $freq = in_array($_POST['update_freq'] ?? 'daily', ['daily', 'weekly', 'monthly'], true) ? $_POST['update_freq'] : 'daily';
-        run_sys_helper(['set-auto-update', $mode, $freq]);
-        $msg = $mode === 'auto'
-            ? 'Otomatik sistem güncelleme zamanlayıcısı etkinleştirildi.'
-            : 'Otomatik güncelleme devre dışı bırakıldı; güncellemeler manuel onay ile gerçekleştirilecektir.';
     }
 }
 
+$scheme = current_scheme();
 $nav = $currentAdmin ? [
     'Sistem Bilgileri' => '/?page=system',
     'Kullanıcılar' => '/?page=users',
@@ -321,9 +350,9 @@ $nav = $currentAdmin ? [
     'Sistem Güncellemeleri' => '/?page=updates',
     'Profilim' => '/?page=profile',
     'Notlar' => '/?page=notes',
-    'Kullanıcı Paneli' => 'http://kullanici.vol',
-    'phpMyAdmin' => 'http://phpmyadmin.vol',
-    'Webmail' => 'http://webmail.vol',
+    'Kullanıcı Paneli' => $scheme . '://kullanici.vol',
+    'phpMyAdmin' => $scheme . '://phpmyadmin.vol',
+    'Webmail' => $scheme . '://webmail.vol',
     'Oturumu Kapat' => '/?logout=1'
 ] : [];
 
@@ -335,13 +364,13 @@ if ($err) echo '<div class="alert alert-err" role="alert">' . htmlspecialchars($
 if ($adminCount === 0) {
     echo '<section class="card"><h2>İlk Kurulum: Ana Yönetici Hesabı Oluşturma</h2>';
     echo '<p>Sistemi yönetmek için ana yönetici kullanıcı adı ve parolasını belirleyin.</p>';
-    echo '<form method="post" action="/"><input type="hidden" name="action" value="setup_admin">';
+    echo '<form method="post" action="/">' . csrf_field() . '<input type="hidden" name="action" value="setup_admin">';
     echo '<div class="form-group"><label for="su_user">Yönetici Kullanıcı Adı</label><input id="su_user" type="text" name="username" value="admin" required></div>';
     echo '<div class="form-group"><label for="su_pass">Yönetici Parolası</label><input id="su_pass" type="password" name="password" required></div>';
     echo '<button type="submit">Yönetici Hesabını Kaydet</button></form></section>';
 } elseif (!$currentAdmin) {
     echo '<section class="card"><h2>Yönetici Girişi</h2>';
-    echo '<form method="post" action="/"><input type="hidden" name="action" value="login">';
+    echo '<form method="post" action="/">' . csrf_field() . '<input type="hidden" name="action" value="login">';
     echo '<div class="form-group"><label for="lg_user">Yönetici Kullanıcı Adı</label><input id="lg_user" type="text" name="username" required></div>';
     echo '<div class="form-group"><label for="lg_pass">Yönetici Parolası</label><input id="lg_pass" type="password" name="password" required></div>';
     echo '<button type="submit">Giriş Yap</button></form></section>';
@@ -372,7 +401,7 @@ if ($adminCount === 0) {
 } elseif ($page === 'users') {
     echo '<section class="card"><h2>Yeni Kullanıcı Hesabı Ekle</h2>';
     echo '<p>Sınırsız kullanım hakkı tanımlamak için kota alanlarına <strong>0</strong> değerini giriniz.</p>';
-    echo '<form method="post" action="/?page=users"><input type="hidden" name="action" value="create_user">';
+    echo '<form method="post" action="/?page=users">' . csrf_field() . '<input type="hidden" name="action" value="create_user">';
     echo '<div class="form-group"><label for="cu_name">Kullanıcı Adı (Küçük harf ve rakam)</label><input id="cu_name" type="text" name="username" placeholder="ornek: volkano" required></div>';
     echo '<div class="form-group"><label for="cu_pass">Kullanıcı Parolası</label><input id="cu_pass" type="password" name="password" required></div>';
     echo '<div class="form-group"><label for="cu_sites">Maksimum Web Sitesi Kotası (0 = Sınırsız)</label><input id="cu_sites" type="number" name="max_sites" min="0" value="0" required></div>';
@@ -392,12 +421,12 @@ if ($adminCount === 0) {
             echo '<tr>';
             echo '<td><strong>' . htmlspecialchars($u['username']) . '</strong></td>';
             echo '<td>Site: ' . (int)$u['site_count'] . ' / ' . $sQuota . '<br>E-Posta: ' . (int)$u['mail_count'] . ' / ' . $eQuota . '</td>';
-            echo '<td><form method="post" action="/?page=users" class="inline-form"><input type="hidden" name="action" value="edit_user"><input type="hidden" name="user_id" value="' . $uid . '">';
+            echo '<td><form method="post" action="/?page=users" class="inline-form">' . csrf_field() . '<input type="hidden" name="action" value="edit_user"><input type="hidden" name="user_id" value="' . $uid . '">';
             echo '<label class="sr-only" for="up_' . $uid . '">Yeni Parola</label><input id="up_' . $uid . '" type="password" name="new_password" placeholder="Yeni parola (opsiyonel)">';
             echo '<label class="sr-only" for="us_' . $uid . '">Site Kotası</label><input id="us_' . $uid . '" type="number" name="max_sites" min="0" value="' . (int)$u['max_sites'] . '" title="Site Kotası (0 = Sınırsız)">';
             echo '<label class="sr-only" for="ue_' . $uid . '">E-Posta Kotası</label><input id="ue_' . $uid . '" type="number" name="max_emails" min="0" value="' . (int)$u['max_emails'] . '" title="E-Posta Kotası (0 = Sınırsız)">';
             echo '<button type="submit">Kaydet</button></form></td>';
-            echo '<td><form method="post" action="/?page=users"><input type="hidden" name="action" value="delete_user"><input type="hidden" name="user_id" value="' . $uid . '"><button type="submit" class="danger">Sil</button></form></td>';
+            echo '<td><form method="post" action="/?page=users">' . csrf_field() . '<input type="hidden" name="action" value="delete_user"><input type="hidden" name="user_id" value="' . $uid . '"><button type="submit" class="danger">Sil</button></form></td>';
             echo '</tr>';
         }
         echo '</tbody></table>';
@@ -405,7 +434,7 @@ if ($adminCount === 0) {
     echo '</section>';
 } elseif ($page === 'admins') {
     echo '<section class="card"><h2>Yeni Yönetici Hesabı Ekle</h2>';
-    echo '<form method="post" action="/?page=admins"><input type="hidden" name="action" value="create_admin">';
+    echo '<form method="post" action="/?page=admins">' . csrf_field() . '<input type="hidden" name="action" value="create_admin">';
     echo '<div class="form-group"><label for="na_user">Yönetici Kullanıcı Adı</label><input id="na_user" type="text" name="username" placeholder="ornek: yonetici2" required></div>';
     echo '<div class="form-group"><label for="na_pass">Yönetici Parolası</label><input id="na_pass" type="password" name="password" required></div>';
     echo '<button type="submit">Yönetici Oluştur</button></form></section>';
@@ -417,13 +446,13 @@ if ($adminCount === 0) {
         $aid = (int)$adm['id'];
         echo '<tr>';
         echo '<td>' . $aid . ($aid === (int)$currentAdmin['id'] ? ' (Aktif)' : '') . '</td>';
-        echo '<td><form method="post" action="/?page=admins" class="inline-form"><input type="hidden" name="action" value="edit_admin"><input type="hidden" name="admin_id" value="' . $aid . '">';
+        echo '<td><form method="post" action="/?page=admins" class="inline-form">' . csrf_field() . '<input type="hidden" name="action" value="edit_admin"><input type="hidden" name="admin_id" value="' . $aid . '">';
         echo '<label class="sr-only" for="au_' . $aid . '">Yönetici Kullanıcı Adı</label><input id="au_' . $aid . '" type="text" name="username" value="' . htmlspecialchars($adm['username']) . '" required>';
         echo '<label class="sr-only" for="ap_' . $aid . '">Yeni Parola</label><input id="ap_' . $aid . '" type="password" name="new_password" placeholder="Yeni parola (opsiyonel)">';
         echo '<button type="submit">Güncelle</button></form></td>';
         echo '<td>';
         if ($aid !== (int)$currentAdmin['id']) {
-            echo '<form method="post" action="/?page=admins"><input type="hidden" name="action" value="delete_admin"><input type="hidden" name="admin_id" value="' . $aid . '"><button type="submit" class="danger">Sil</button></form>';
+            echo '<form method="post" action="/?page=admins">' . csrf_field() . '<input type="hidden" name="action" value="delete_admin"><input type="hidden" name="admin_id" value="' . $aid . '"><button type="submit" class="danger">Sil</button></form>';
         } else {
             echo '-';
         }
@@ -451,7 +480,7 @@ if ($adminCount === 0) {
     echo '<section class="card"><h2>Yerel Kök Sertifika Otoritesi (Root CA)</h2><p>Oluşturulan tüm <code>.vol</code> SSL sertifikaları VolHostLocal Yerel Root CA ile imzalanır. Aşağıdaki kök sertifikayı tarayıcınıza (Yetkililer / Authorities) bir kez eklediğinizde tüm <code>https://*.vol</code> siteleri tarayıcı uyarısı olmadan güvenli kilit simgesiyle açılır.</p><a class="btn-link" href="/?page=ssl&download_root_ca=1">Root CA Sertifikasını İndir (volhostlocal-rootCA.crt)</a></section>
     <section class="card"><h2>Yerel SSL Sertifikası Oluştur / Yenile</h2>';
     echo '<p>Seçilen alan adı için 10 yıllık (3650 gün) SAN destekli yerel SSL sertifikası üretilir ve Apache 443 sanal konağı otomatik yapılandırılır.</p>';
-    echo '<form method="post" action="/?page=ssl"><input type="hidden" name="action" value="issue_ssl">';
+    echo '<form method="post" action="/?page=ssl">' . csrf_field() . '<input type="hidden" name="action" value="issue_ssl">';
     echo '<div class="form-group"><label for="ssl_dom">Alan Adı Seçimi</label><select id="ssl_dom" name="domain">';
     foreach ($targets as $t) {
         echo '<option value="' . htmlspecialchars($t['domain']) . '">' . htmlspecialchars($t['domain'] . ' (' . $t['owner'] . ')') . '</option>';
@@ -482,16 +511,16 @@ if ($adminCount === 0) {
         if ($info['active'] && !$t['is_sys']) {
             $nextForce = $force === 1 ? 0 : 1;
             $btnTxt = $force === 1 ? 'Yönlendirmeyi Kapat' : 'HTTPS Zorla';
-            echo '<form method="post" action="/?page=ssl" style="display:inline;"><input type="hidden" name="action" value="toggle_ssl_redirect"><input type="hidden" name="domain" value="' . htmlspecialchars($dom) . '"><input type="hidden" name="force_https" value="' . $nextForce . '"><button type="submit" class="secondary">' . $btnTxt . '</button></form>';
+            echo '<form method="post" action="/?page=ssl" style="display:inline;">' . csrf_field() . '<input type="hidden" name="action" value="toggle_ssl_redirect"><input type="hidden" name="domain" value="' . htmlspecialchars($dom) . '"><input type="hidden" name="force_https" value="' . $nextForce . '"><button type="submit" class="secondary">' . $btnTxt . '</button></form>';
         } else {
             echo $t['is_sys'] ? 'Opsiyonel HTTPS' : '-';
         }
         echo '</td>';
         echo '<td><div class="inline-form">';
-        echo '<form method="post" action="/?page=ssl"><input type="hidden" name="action" value="issue_ssl"><input type="hidden" name="domain" value="' . htmlspecialchars($dom) . '"><input type="hidden" name="force_https" value="' . $force . '"><button type="submit">' . ($info['active'] ? 'Yenile' : 'SSL Kur') . '</button></form>';
+        echo '<form method="post" action="/?page=ssl">' . csrf_field() . '<input type="hidden" name="action" value="issue_ssl"><input type="hidden" name="domain" value="' . htmlspecialchars($dom) . '"><input type="hidden" name="force_https" value="' . $force . '"><button type="submit">' . ($info['active'] ? 'Yenile' : 'SSL Kur') . '</button></form>';
         if ($info['active']) {
             echo '<a href="/?page=ssl&view_cert=' . urlencode($dom) . '" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:6px;text-decoration:none;color:#0f172a;font-weight:600;font-size:0.9rem;">CRT Gör</a>';
-            echo '<form method="post" action="/?page=ssl"><input type="hidden" name="action" value="remove_ssl"><input type="hidden" name="domain" value="' . htmlspecialchars($dom) . '"><button type="submit" class="danger">Kaldır</button></form>';
+            echo '<form method="post" action="/?page=ssl">' . csrf_field() . '<input type="hidden" name="action" value="remove_ssl"><input type="hidden" name="domain" value="' . htmlspecialchars($dom) . '"><button type="submit" class="danger">Kaldır</button></form>';
         }
         echo '</div></td></tr>';
     }
@@ -526,10 +555,10 @@ if ($adminCount === 0) {
     echo '<section class="card"><h2>Sistem ve Yazılım Güncelleme Merkezi</h2>';
     echo '<p>Son Depo Denetimi: <strong>' . htmlspecialchars($lastCheck) . '</strong> | Kurulu Panel Sürümü: <strong>v5.0.0</strong></p>';
     echo '<div class="inline-form">';
-    echo '<form method="post" action="/?page=updates"><input type="hidden" name="action" value="check_updates"><button type="submit">Güncellemeleri Denetle</button></form>';
-    echo '<form method="post" action="/?page=updates"><input type="hidden" name="action" value="update_all_components"><button type="submit" class="secondary">Tüm Bileşenleri Güncelle</button></form>';
-    echo '<form method="post" action="/?page=updates"><input type="hidden" name="action" value="update_panel_release"><button type="submit" class="secondary">VolHostLocal Panelini Güncelle</button></form>
-    <form method="post" action="/?page=updates"><input type="hidden" name="action" value="fix_all_permissions"><button type="submit" class="secondary">Site Dosya İzinlerini Onar</button></form>';
+    echo '<form method="post" action="/?page=updates">' . csrf_field() . '<input type="hidden" name="action" value="check_updates"><button type="submit">Güncellemeleri Denetle</button></form>';
+    echo '<form method="post" action="/?page=updates">' . csrf_field() . '<input type="hidden" name="action" value="update_all_components"><button type="submit" class="secondary">Tüm Bileşenleri Güncelle</button></form>';
+    echo '<form method="post" action="/?page=updates">' . csrf_field() . '<input type="hidden" name="action" value="update_panel_release"><button type="submit" class="secondary">VolHostLocal Panelini Güncelle</button></form>
+    <form method="post" action="/?page=updates">' . csrf_field() . '<input type="hidden" name="action" value="fix_all_permissions"><button type="submit" class="secondary">Site Dosya İzinlerini Onar</button></form>';
     echo '</div></section>';
 
     echo '<section class="card"><h2>Sunucu Bileşenleri ve Sürüm Durumu</h2>';
@@ -548,7 +577,7 @@ if ($adminCount === 0) {
             echo '<td>' . $inst . '</td>';
             echo '<td>' . $cand . '</td>';
             echo '<td>' . ($hasUpd ? '<span class="badge-off">Güncelleme Mevcut</span>' : '<span class="badge-ok">Güncel</span>') . '</td>';
-            echo '<td><form method="post" action="/?page=updates"><input type="hidden" name="action" value="update_component"><input type="hidden" name="component" value="' . $k . '"><button type="submit">' . ($hasUpd ? 'Güncelle' : 'Yeniden Denetle / Yükselt') . '</button></form></td>';
+            echo '<td><form method="post" action="/?page=updates">' . csrf_field() . '<input type="hidden" name="action" value="update_component"><input type="hidden" name="component" value="' . $k . '"><button type="submit">' . ($hasUpd ? 'Güncelle' : 'Yeniden Denetle / Yükselt') . '</button></form></td>';
             echo '</tr>';
         }
         echo '</tbody></table>';
@@ -558,7 +587,7 @@ if ($adminCount === 0) {
     $curMode = ($schedule['mode'] ?? 'manual') === 'auto' ? 'auto' : 'manual';
     $curFreq = $schedule['freq'] ?? 'daily';
     echo '<section class="card"><h2>Otomatik Güncelleme Zamanlayıcısı</h2>';
-    echo '<form method="post" action="/?page=updates"><input type="hidden" name="action" value="save_auto_update">';
+    echo '<form method="post" action="/?page=updates">' . csrf_field() . '<input type="hidden" name="action" value="save_auto_update">';
     echo '<div class="form-group"><label for="upd_mode">Güncelleme Çalışma Modu</label><select id="upd_mode" name="update_mode">';
     echo '<option value="manual"' . ($curMode === 'manual' ? ' selected' : '') . '>Manuel (Yalnızca yönetici onayı ile güncelle)</option>';
     echo '<option value="auto"' . ($curMode === 'auto' ? ' selected' : '') . '>Otomatik (Belirlenen periyotta arka planda güncelle)</option>';
@@ -574,13 +603,13 @@ if ($adminCount === 0) {
     echo '<textarea readonly aria-label="Son Güncelleme İşlem Günlüğü">' . htmlspecialchars($runLog) . '</textarea></section>';
 } elseif ($page === 'profile') {
     echo '<section class="card"><h2>Yönetici Profil Bilgileri</h2>';
-    echo '<form method="post" action="/?page=profile"><input type="hidden" name="action" value="update_profile">';
+    echo '<form method="post" action="/?page=profile">' . csrf_field() . '<input type="hidden" name="action" value="update_profile">';
     echo '<div class="form-group"><label for="adm_u">Kullanıcı Adınız</label><input id="adm_u" type="text" name="admin_username" value="' . htmlspecialchars($currentAdmin['username']) . '" required></div>';
     echo '<div class="form-group"><label for="adm_p">Yeni Parola (Değiştirmek istemiyorsanız boş bırakınız)</label><input id="adm_p" type="password" name="admin_password" placeholder="En az 4 karakter"></div>';
     echo '<button type="submit">Profil Bilgilerini Kaydet</button></form></section>';
 } elseif ($page === 'notes') {
     echo '<section class="card"><h2>Yeni Yönetici Notu Ekle</h2>';
-    echo '<form method="post" action="/?page=notes"><input type="hidden" name="action" value="add_note">';
+    echo '<form method="post" action="/?page=notes">' . csrf_field() . '<input type="hidden" name="action" value="add_note">';
     echo '<div class="form-group"><label for="nt_title">Not Başlığı</label><input id="nt_title" type="text" name="note_title" placeholder="Örnek: Sunucu bakım ve port bilgileri" required></div>';
     echo '<div class="form-group"><label for="nt_content">Not İçeriği</label><textarea id="nt_content" name="note_content" placeholder="Notunuzu buraya yazınız..." required></textarea></div>';
     echo '<button type="submit">Notu Kaydet</button></form></section>';
@@ -593,11 +622,11 @@ if ($adminCount === 0) {
         foreach ($notes as $n) {
             $nid = (int)$n['id'];
             echo '<div class="card" style="background:#f8fafc;">';
-            echo '<form method="post" action="/?page=notes"><input type="hidden" name="action" value="update_note"><input type="hidden" name="note_id" value="' . $nid . '">';
+            echo '<form method="post" action="/?page=notes">' . csrf_field() . '<input type="hidden" name="action" value="update_note"><input type="hidden" name="note_id" value="' . $nid . '">';
             echo '<div class="form-group"><label for="nt_t_' . $nid . '">Başlık (Son güncelleme: ' . htmlspecialchars($n['updated_at']) . ')</label><input id="nt_t_' . $nid . '" type="text" name="note_title" value="' . htmlspecialchars($n['title']) . '" required></div>';
             echo '<div class="form-group"><label for="nt_c_' . $nid . '">İçerik</label><textarea id="nt_c_' . $nid . '" name="note_content" required>' . htmlspecialchars($n['content']) . '</textarea></div>';
-            echo '<div class="inline-form"><button type="submit">Notu Güncelle</button></form>';
-            echo '<form method="post" action="/?page=notes" style="display:inline;"><input type="hidden" name="action" value="delete_note"><input type="hidden" name="note_id" value="' . $nid . '"><button type="submit" class="danger">Notu Sil</button></form></div>';
+            echo '<button type="submit">Notu Güncelle</button></form>';
+            echo '<form method="post" action="/?page=notes" style="margin-top:8px;">' . csrf_field() . '<input type="hidden" name="action" value="delete_note"><input type="hidden" name="note_id" value="' . $nid . '"><button type="submit" class="danger">Notu Sil</button></form>';
             echo '</div>';
         }
     }

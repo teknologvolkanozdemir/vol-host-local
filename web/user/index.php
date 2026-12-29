@@ -13,17 +13,22 @@ if (isset($_GET['logout'])) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'login') {
-    $u = trim($_POST['username'] ?? '');
-    $p = $_POST['password'] ?? '';
-    $stmt = $db->prepare('SELECT * FROM users WHERE username = ?');
-    $stmt->execute([$u]);
-    $userRow = $stmt->fetch();
-    if ($userRow && verify_pbkdf2($p, $userRow['password_hash'])) {
-        $_SESSION['volhost_user_id'] = (int)$userRow['id'];
-        header('Location: /?page=dashboard');
-        exit;
+    if (!verify_csrf()) {
+        $err = 'Güvenlik doğrulaması (CSRF) başarısız oldu. Lütfen sayfayı yenileyip tekrar deneyiniz.';
     } else {
-        $err = 'Kullanıcı adı veya parolası hatalıdır.';
+        $u = trim($_POST['username'] ?? '');
+        $p = $_POST['password'] ?? '';
+        $stmt = $db->prepare('SELECT * FROM users WHERE username = ?');
+        $stmt->execute([$u]);
+        $userRow = $stmt->fetch();
+        if ($userRow && verify_pbkdf2($p, $userRow['password_hash'])) {
+            session_regenerate_id(true);
+            $_SESSION['volhost_user_id'] = (int)$userRow['id'];
+            header('Location: /?page=dashboard');
+            exit;
+        } else {
+            $err = 'Kullanıcı adı veya parolası hatalıdır.';
+        }
     }
 }
 
@@ -44,7 +49,9 @@ if ($currentUser && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
     $uid = (int)$currentUser['id'];
 
-    if ($action === 'update_profile') {
+    if (!verify_csrf()) {
+        $err = 'Güvenlik doğrulaması (CSRF) başarısız oldu. Lütfen sayfayı yenileyip tekrar deneyiniz.';
+    } elseif ($action === 'update_profile') {
         $page = 'profile';
         $curPass = $_POST['current_password'] ?? '';
         $newPass = $_POST['new_password'] ?? '';
@@ -75,7 +82,7 @@ if ($currentUser && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($maxSites > 0 && $usedSites >= $maxSites) {
             $err = 'Maksimum web sitesi kotanıza ulaştınız.';
-        } elseif ($domain === '' || in_array($domain, ['volhost.vol', 'kullanici.vol', 'phpmyadmin.vol', 'webmail.vol'], true)) {
+        } elseif (!is_valid_domain($domain) || in_array($domain, ['volhost.vol', 'kullanici.vol', 'phpmyadmin.vol', 'webmail.vol'], true)) {
             $err = 'Geçersiz veya sistem tarafından ayrılmış bir alan adı girdiniz.';
         } else {
             try {
@@ -151,13 +158,20 @@ if ($currentUser && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $dbName = strtolower(preg_replace('/[^a-z0-9_]/', '', $_POST['db_name'] ?? ''));
         $dbUser = strtolower(preg_replace('/[^a-z0-9_]/', '', $_POST['db_user'] ?? ''));
         $dbPass = $_POST['db_pass'] ?? '';
+        $fullDb = $currentUser['username'] . '_' . $dbName;
+        $fullUser = $currentUser['username'] . '_' . $dbUser;
         if ($dbName === '' || $dbUser === '' || strlen($dbPass) < 4) {
             $err = 'Veritabanı adı, kullanıcı adı ve en az 4 karakterli parola giriniz.';
+        } elseif (strlen($fullDb) > 64 || strlen($fullUser) > 32) {
+            $err = 'Veritabanı adı en fazla 64, veritabanı kullanıcı adı en fazla 32 karakter olabilir.';
         } else {
-            $fullDb = $currentUser['username'] . '_' . $dbName;
-            $fullUser = $currentUser['username'] . '_' . $dbUser;
-            if (run_helper('create-db', $fullDb, $fullUser, $dbPass)) {
-                $insDb = $db->prepare('INSERT OR REPLACE INTO user_databases (user_id, db_name, db_user) VALUES (?, ?, ?)');
+            $chkDb = $db->prepare('SELECT user_id FROM user_databases WHERE db_name = ?');
+            $chkDb->execute([$fullDb]);
+            $existingDb = $chkDb->fetch();
+            if ($existingDb) {
+                $err = 'Bu veritabanı adı sistemde zaten kayıtlıdır.';
+            } elseif (run_helper('create-db', $fullDb, $fullUser, $dbPass)) {
+                $insDb = $db->prepare('INSERT INTO user_databases (user_id, db_name, db_user) VALUES (?, ?, ?)');
                 $insDb->execute([$uid, $fullDb, $fullUser]);
                 $msg = "Veritabanı ({$fullDb}) ve veritabanı kullanıcısı ({$fullUser}) oluşturuldu.";
             } else {
@@ -187,9 +201,12 @@ if ($currentUser && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $dStmt->execute([$dbId, $uid]);
         $dbRow = $dStmt->fetch();
         if ($dbRow) {
-            run_helper('delete-db', $dbRow['db_name'], $dbRow['db_user']);
+            $sharedStmt = $db->prepare('SELECT COUNT(*) FROM user_databases WHERE db_user = ? AND id != ?');
+            $sharedStmt->execute([$dbRow['db_user'], $dbId]);
+            $dropUser = ((int)$sharedStmt->fetchColumn() === 0) ? $dbRow['db_user'] : '';
+            run_helper('delete-db', $dbRow['db_name'], $dropUser);
             $db->prepare('DELETE FROM user_databases WHERE id = ?')->execute([$dbId]);
-            $msg = "Veritabanı ({$dbRow['db_name']}) ve kullanıcısı ({$dbRow['db_user']}) sistemden kaldırıldı.";
+            $msg = "Veritabanı ({$dbRow['db_name']}) sistemden kaldırıldı.";
         }
     } elseif ($action === 'create_mail') {
         $page = 'emails';
@@ -251,6 +268,7 @@ if ($currentUser && $_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
+$scheme = current_scheme();
 $nav = $currentUser ? [
     'Genel Bakış' => '/?page=dashboard',
     'Web Siteleri' => '/?page=sites',
@@ -258,8 +276,8 @@ $nav = $currentUser ? [
     'E-Posta' => '/?page=emails',
     'SSL Yönetimi' => '/?page=ssl',
     'Profilim' => '/?page=profile',
-    'phpMyAdmin' => 'http://phpmyadmin.vol',
-    'Webmail' => 'http://webmail.vol',
+    'phpMyAdmin' => $scheme . '://phpmyadmin.vol',
+    'Webmail' => $scheme . '://webmail.vol',
     'Oturumu Kapat' => '/?logout=1'
 ] : [];
 
@@ -270,7 +288,7 @@ if ($err) echo '<div class="alert alert-err" role="alert">' . htmlspecialchars($
 
 if (!$currentUser) {
     echo '<section class="card"><h2>Kullanıcı Girişi</h2>';
-    echo '<form method="post" action="/"><input type="hidden" name="action" value="login">';
+    echo '<form method="post" action="/">' . csrf_field() . '<input type="hidden" name="action" value="login">';
     echo '<div class="form-group"><label for="ul_user">Kullanıcı Adı</label><input id="ul_user" type="text" name="username" required></div>';
     echo '<div class="form-group"><label for="ul_pass">Parola</label><input id="ul_pass" type="password" name="password" required></div>';
     echo '<button type="submit">Panele Giriş Yap</button></form></section>';
@@ -299,7 +317,7 @@ if (!$currentUser) {
         echo '</div></section>';
     } elseif ($page === 'sites') {
         echo '<section class="card"><h2>Yeni Web Sitesi Oluştur</h2>';
-        echo '<form method="post" action="/?page=sites"><input type="hidden" name="action" value="add_site">';
+        echo '<form method="post" action="/?page=sites">' . csrf_field() . '<input type="hidden" name="action" value="add_site">';
         echo '<div class="form-group"><label for="site_dom">Alan Adı (Örnek: proje.vol)</label><input id="site_dom" type="text" name="domain" placeholder="proje.vol" required></div>';
         echo '<button type="submit">Web Sitesini Oluştur</button></form></section>';
 
@@ -314,16 +332,16 @@ if (!$currentUser) {
                 echo '<tr>';
                 echo '<td><a href="' . $proto . htmlspecialchars($s['domain']) . '" target="_blank">' . htmlspecialchars($s['domain']) . '</a>' . ($sInfo['active'] ? ' <span class="badge-ok">SSL</span>' : '') . '</td>';
                 echo '<td><code>' . htmlspecialchars($s['doc_root']) . '</code></td>';
-                echo '<td><form method="post" action="/?page=sites" style="display:inline;"><input type="hidden" name="action" value="delete_site"><input type="hidden" name="site_id" value="' . (int)$s['id'] . '"><button type="submit" class="danger">Siteyi Sil</button></form></td>';
+                echo '<td><form method="post" action="/?page=sites" style="display:inline;">' . csrf_field() . '<input type="hidden" name="action" value="delete_site"><input type="hidden" name="site_id" value="' . (int)$s['id'] . '"><button type="submit" class="danger">Siteyi Sil</button></form></td>';
                 echo '</tr>';
             }
             echo '</tbody></table>';
-            echo '<form method="post" action="/?page=sites" style="margin-top:12px;"><input type="hidden" name="action" value="fix_perms"><button type="submit">Dosya İzinlerini Onar</button></form>';
+            echo '<form method="post" action="/?page=sites" style="margin-top:12px;">' . csrf_field() . '<input type="hidden" name="action" value="fix_perms"><button type="submit">Dosya İzinlerini Onar</button></form>';
         }
         echo '</section>';
     } elseif ($page === 'databases') {
         echo '<section class="card"><h2>Yeni Veritabanı Oluştur (MariaDB)</h2>';
-        echo '<form method="post" action="/?page=databases"><input type="hidden" name="action" value="create_db">';
+        echo '<form method="post" action="/?page=databases">' . csrf_field() . '<input type="hidden" name="action" value="create_db">';
         echo '<div class="form-group"><label for="db_n">Veritabanı Adı (' . htmlspecialchars($currentUser['username']) . '_ öneki eklenir)</label><input id="db_n" type="text" name="db_name" placeholder="ornek: wpdb" required></div>';
         echo '<div class="form-group"><label for="db_u">Veritabanı Kullanıcı Adı</label><input id="db_u" type="text" name="db_user" placeholder="ornek: wpuser" required></div>';
         echo '<div class="form-group"><label for="db_p">Veritabanı Parolası</label><input id="db_p" type="password" name="db_pass" required></div>';
@@ -339,8 +357,8 @@ if (!$currentUser) {
                 echo '<tr>';
                 echo '<td><code>' . htmlspecialchars($udb['db_name']) . '</code></td>';
                 echo '<td><code>' . htmlspecialchars($udb['db_user']) . '</code></td>';
-                echo '<td><form method="post" action="/?page=databases" class="inline-form"><input type="hidden" name="action" value="update_db_pass"><input type="hidden" name="db_id" value="' . $did . '"><label for="np_' . $did . '" class="sr-only">Yeni Parola</label><input id="np_' . $did . '" type="password" name="new_db_pass" placeholder="Yeni parola" required><button type="submit">Güncelle</button></form></td>';
-                echo '<td><form method="post" action="/?page=databases" style="display:inline;"><input type="hidden" name="action" value="delete_db"><input type="hidden" name="db_id" value="' . $did . '"><button type="submit" class="danger">Sil</button></form></td>';
+                echo '<td><form method="post" action="/?page=databases" class="inline-form">' . csrf_field() . '<input type="hidden" name="action" value="update_db_pass"><input type="hidden" name="db_id" value="' . $did . '"><label for="np_' . $did . '" class="sr-only">Yeni Parola</label><input id="np_' . $did . '" type="password" name="new_db_pass" placeholder="Yeni parola" required><button type="submit">Güncelle</button></form></td>';
+                echo '<td><form method="post" action="/?page=databases" style="display:inline;">' . csrf_field() . '<input type="hidden" name="action" value="delete_db"><input type="hidden" name="db_id" value="' . $did . '"><button type="submit" class="danger">Sil</button></form></td>';
                 echo '</tr>';
             }
             echo '</tbody></table>';
@@ -351,7 +369,7 @@ if (!$currentUser) {
         if (empty($userSites)) {
             echo '<p>E-posta hesabı açabilmek için önce en az bir web sitesi oluşturmalısınız.</p>';
         } else {
-            echo '<form method="post" action="/?page=emails"><input type="hidden" name="action" value="create_mail">';
+            echo '<form method="post" action="/?page=emails">' . csrf_field() . '<input type="hidden" name="action" value="create_mail">';
             echo '<div class="form-group"><label for="mail_p">E-Posta Ön Eki (Örnek: bilgi)</label><input id="mail_p" type="text" name="mail_prefix" placeholder="bilgi" required></div>';
             echo '<div class="form-group"><label for="mail_s">Alan Adı Seçimi</label><select id="mail_s" name="site_id">';
             foreach ($userSites as $s) {
@@ -372,9 +390,9 @@ if (!$currentUser) {
                 $mid = (int)$m['id'];
                 echo '<tr>';
                 echo '<td>' . htmlspecialchars($m['email_address']) . '</td>';
-                echo '<td><form method="post" action="/?page=emails" class="inline-form"><input type="hidden" name="action" value="update_mail_pass"><input type="hidden" name="mail_id" value="' . $mid . '"><label for="mp_' . $mid . '" class="sr-only">Yeni E-Posta Parolası</label><input id="mp_' . $mid . '" type="password" name="new_mail_pass" placeholder="Yeni parola" required><button type="submit">Güncelle</button></form></td>';
-                echo '<td><a href="http://webmail.vol" target="_blank">Roundcube ile Aç</a></td>';
-                echo '<td><form method="post" action="/?page=emails" style="display:inline;"><input type="hidden" name="action" value="delete_mail"><input type="hidden" name="mail_id" value="' . $mid . '"><button type="submit" class="danger">Sil</button></form></td>';
+                echo '<td><form method="post" action="/?page=emails" class="inline-form">' . csrf_field() . '<input type="hidden" name="action" value="update_mail_pass"><input type="hidden" name="mail_id" value="' . $mid . '"><label for="mp_' . $mid . '" class="sr-only">Yeni E-Posta Parolası</label><input id="mp_' . $mid . '" type="password" name="new_mail_pass" placeholder="Yeni parola" required><button type="submit">Güncelle</button></form></td>';
+                echo '<td><a href="' . $scheme . '://webmail.vol" target="_blank">Roundcube ile Aç</a></td>';
+                echo '<td><form method="post" action="/?page=emails" style="display:inline;">' . csrf_field() . '<input type="hidden" name="action" value="delete_mail"><input type="hidden" name="mail_id" value="' . $mid . '"><button type="submit" class="danger">Sil</button></form></td>';
                 echo '</tr>';
             }
             echo '</tbody></table>';
@@ -392,7 +410,7 @@ if (!$currentUser) {
         if (empty($userSites)) {
             echo '<p>SSL sertifikası oluşturmak için önce <strong>Web Siteleri</strong> sekmesinden en az bir alan adı ekleyiniz.</p>';
         } else {
-            echo '<form method="post" action="/?page=ssl"><input type="hidden" name="action" value="issue_ssl">';
+            echo '<form method="post" action="/?page=ssl">' . csrf_field() . '<input type="hidden" name="action" value="issue_ssl">';
             echo '<div class="form-group"><label for="usl_site">Alan Adı Seçimi</label><select id="usl_site" name="site_id">';
             foreach ($userSites as $s) {
                 echo '<option value="' . (int)$s['id'] . '">' . htmlspecialchars($s['domain']) . '</option>';
@@ -428,16 +446,16 @@ if (!$currentUser) {
                 if ($info['active']) {
                     $nextForce = $force === 1 ? 0 : 1;
                     $btnTxt = $force === 1 ? 'Yönlendirmeyi Kapat' : 'HTTPS Zorla';
-                    echo '<form method="post" action="/?page=ssl" style="display:inline;"><input type="hidden" name="action" value="toggle_ssl_redirect"><input type="hidden" name="site_id" value="' . $sid . '"><input type="hidden" name="force_https" value="' . $nextForce . '"><button type="submit" class="secondary">' . $btnTxt . '</button></form>';
+                    echo '<form method="post" action="/?page=ssl" style="display:inline;">' . csrf_field() . '<input type="hidden" name="action" value="toggle_ssl_redirect"><input type="hidden" name="site_id" value="' . $sid . '"><input type="hidden" name="force_https" value="' . $nextForce . '"><button type="submit" class="secondary">' . $btnTxt . '</button></form>';
                 } else {
                     echo '-';
                 }
                 echo '</td>';
                 echo '<td><div class="inline-form">';
-                echo '<form method="post" action="/?page=ssl"><input type="hidden" name="action" value="issue_ssl"><input type="hidden" name="site_id" value="' . $sid . '"><input type="hidden" name="force_https" value="' . $force . '"><button type="submit">' . ($info['active'] ? 'Yenile' : 'SSL Kur') . '</button></form>';
+                echo '<form method="post" action="/?page=ssl">' . csrf_field() . '<input type="hidden" name="action" value="issue_ssl"><input type="hidden" name="site_id" value="' . $sid . '"><input type="hidden" name="force_https" value="' . $force . '"><button type="submit">' . ($info['active'] ? 'Yenile' : 'SSL Kur') . '</button></form>';
                 if ($info['active']) {
                     echo '<a href="/?page=ssl&view_cert=' . $sid . '" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:6px;text-decoration:none;color:#0f172a;font-weight:600;font-size:0.9rem;">CRT Gör</a>';
-                    echo '<form method="post" action="/?page=ssl"><input type="hidden" name="action" value="remove_ssl"><input type="hidden" name="site_id" value="' . $sid . '"><button type="submit" class="danger">Kaldır</button></form>';
+                    echo '<form method="post" action="/?page=ssl">' . csrf_field() . '<input type="hidden" name="action" value="remove_ssl"><input type="hidden" name="site_id" value="' . $sid . '"><button type="submit" class="danger">Kaldır</button></form>';
                 }
                 echo '</div></td></tr>';
             }
@@ -460,7 +478,7 @@ if (!$currentUser) {
         }
     } elseif ($page === 'profile') {
         echo '<section class="card"><h2>Kullanıcı Profil Bilgileri (' . htmlspecialchars($currentUser['username']) . ')</h2>';
-        echo '<form method="post" action="/?page=profile"><input type="hidden" name="action" value="update_profile">';
+        echo '<form method="post" action="/?page=profile">' . csrf_field() . '<input type="hidden" name="action" value="update_profile">';
         echo '<div class="form-group"><label for="cp_old">Mevcut Parolanız</label><input id="cp_old" type="password" name="current_password" required></div>';
         echo '<div class="form-group"><label for="cp_new">Yeni Parola</label><input id="cp_new" type="password" name="new_password" required></div>';
         echo '<div class="form-group"><label for="cp_cnf">Yeni Parola (Tekrar)</label><input id="cp_cnf" type="password" name="new_password_confirm" required></div>';

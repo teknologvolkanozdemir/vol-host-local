@@ -20,8 +20,8 @@ def init_db():
     cur = conn.cursor()
     cur.execute("""
         CREATE TABLE IF NOT EXISTS admin_auth (
-            id INTEGER PRIMARY KEY CHECK (id = 1),
-            username TEXT NOT NULL,
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE NOT NULL,
             password_hash TEXT NOT NULL,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
@@ -31,8 +31,8 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT UNIQUE NOT NULL,
             password_hash TEXT NOT NULL,
-            max_sites INTEGER NOT NULL DEFAULT 1,
-            max_emails INTEGER NOT NULL DEFAULT 5,
+            max_sites INTEGER NOT NULL DEFAULT 5,
+            max_emails INTEGER NOT NULL DEFAULT 10,
             status INTEGER NOT NULL DEFAULT 1,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
@@ -107,6 +107,12 @@ def set_admin_credentials(username, password):
 if __name__ == "__main__":
     import sys
     init_db()
-    if len(sys.argv) == 4 and sys.argv[1] == "set-admin":
+    if len(sys.argv) == 3 and sys.argv[1] == "set-admin-stdin":
+        pw = sys.stdin.read().rstrip("\r\n")
+        if len(pw) < 4:
+            sys.exit(1)
+        set_admin_credentials(sys.argv[2], pw)
+        print("Yönetici kimlik bilgileri güncellendi.")
+    elif len(sys.argv) == 4 and sys.argv[1] == "set-admin":
         set_admin_credentials(sys.argv[2], sys.argv[3])
         print("Yönetici kimlik bilgileri güncellendi.")
