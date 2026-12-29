@@ -1,13 +1,47 @@
 <?php
+$isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+    || ((int)($_SERVER['SERVER_PORT'] ?? 80) === 443);
 session_set_cookie_params([
     'lifetime' => 0,
     'path' => '/',
-    'secure' => false,
+    'secure' => $isHttps,
     'httponly' => true,
     'samesite' => 'Lax'
 ]);
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
+}
+
+function current_scheme(): string {
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || ((int)($_SERVER['SERVER_PORT'] ?? 80) === 443);
+    return $isHttps ? 'https' : 'http';
+}
+
+function csrf_token(): string {
+    if (empty($_SESSION['volhost_csrf_token']) || !is_string($_SESSION['volhost_csrf_token'])) {
+        $_SESSION['volhost_csrf_token'] = bin2hex(random_bytes(32));
+    }
+    return $_SESSION['volhost_csrf_token'];
+}
+
+function csrf_field(): string {
+    return '<input type="hidden" name="csrf_token" value="' . htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8') . '">';
+}
+
+function verify_csrf(): bool {
+    $token = $_POST['csrf_token'] ?? '';
+    if (!is_string($token) || $token === '') {
+        return false;
+    }
+    return hash_equals(csrf_token(), $token);
+}
+
+function is_valid_domain(string $domain): bool {
+    if ($domain === '' || strlen($domain) > 253 || strpos($domain, '..') !== false) {
+        return false;
+    }
+    return (bool)preg_match('/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/', $domain);
 }
 
 define('DB_PATH', '/var/lib/volhostlocal/volhostlocal.db');
@@ -67,6 +101,9 @@ function handle_root_ca_download(): void {
 }
 
 function get_ssl_info(string $domain): array {
+    if (!is_valid_domain($domain)) {
+        return ['active' => false, 'valid_to' => '-', 'pem' => ''];
+    }
     $certFile = SSL_BASE_DIR . '/' . $domain . '/cert.pem';
     if (!is_readable($certFile)) {
         return ['active' => false, 'valid_to' => '-', 'pem' => ''];

@@ -10,6 +10,35 @@ SSL_DIR="/etc/volhostlocal/ssl"
 ROOT_CA_KEY="${SSL_DIR}/rootCA.key"
 ROOT_CA_PEM="${SSL_DIR}/rootCA.pem"
 
+validate_domain() {
+    local d="$1"
+    if [ -z "$d" ] || [ "${#d}" -gt 253 ]; then
+        return 1
+    fi
+    case "$d" in
+        *".."*|.*|*.) return 1 ;;
+    esac
+    if [[ ! "$d" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$ ]]; then
+        return 1
+    fi
+    return 0
+}
+
+fix_docroot_perms() {
+    local target="$1"
+    if [ -n "$target" ] && [ -d "$target" ]; then
+        case "$target" in
+            /var/www/users/*)
+                chown -R www-data:www-data "$target"
+                find "$target" -type d -exec chmod 2775 {} + 2>/dev/null || true
+                find "$target" -type f -exec chmod 664 {} + 2>/dev/null || true
+                setfacl -R -m u:www-data:rwX,g:www-data:rwX "$target" 2>/dev/null || true
+                setfacl -R -d -m u:www-data:rwX,g:www-data:rwX "$target" 2>/dev/null || true
+                ;;
+        esac
+    fi
+}
+
 ensure_root_ca() {
     mkdir -p "${SSL_DIR}"
     if [ ! -f "${ROOT_CA_KEY}" ] || [ ! -f "${ROOT_CA_PEM}" ]; then
@@ -80,15 +109,15 @@ VHOST
     CustomLog \${APACHE_LOG_DIR}/${DOMAIN}_ssl_access.log combined
 </VirtualHost>
 SVHOST
-        chown -R www-data:www-data /var/www/users && find /var/www/users -type d -exec chmod 2775 {} + 2>/dev/null || true && setfacl -R -m u:www-data:rwX,g:www-data:rwX /var/www/users 2>/dev/null || true && setfacl -R -d -m u:www-data:rwX,g:www-data:rwX /var/www/users 2>/dev/null || true
+        fix_docroot_perms "$DOC_ROOT"
         a2ensite "${DOMAIN}-ssl.conf" >/dev/null 2>&1 || true
     else
         a2dissite "${DOMAIN}-ssl.conf" >/dev/null 2>&1 || true
         rm -f "/etc/apache2/sites-available/${DOMAIN}-ssl.conf"
     fi
 
-    chown -R www-data:www-data /var/www/users && find /var/www/users -type d -exec chmod 2775 {} + 2>/dev/null || true && setfacl -R -m u:www-data:rwX,g:www-data:rwX /var/www/users 2>/dev/null || true && setfacl -R -d -m u:www-data:rwX,g:www-data:rwX /var/www/users 2>/dev/null || true
-        a2ensite "${DOMAIN}.conf" >/dev/null 2>&1 || true
+    fix_docroot_perms "$DOC_ROOT"
+    a2ensite "${DOMAIN}.conf" >/dev/null 2>&1 || true
 }
 
 resolve_docroot() {
@@ -130,6 +159,8 @@ case "$ACTION" in
     create-site)
         DOMAIN=$(printf "%s" "$PARAM1" | tr -cd "a-z0-9.-")
         USERNAME=$(printf "%s" "$PARAM2" | tr -cd "a-zA-Z0-9_-")
+        validate_domain "$DOMAIN" || exit 1
+        [ -n "$USERNAME" ] || exit 1
         DOC_ROOT="/var/www/users/${USERNAME}/${DOMAIN}"
         mkdir -p "$DOC_ROOT"
 
@@ -172,18 +203,21 @@ HTML
     delete-site)
         DOMAIN=$(printf "%s" "$PARAM1" | tr -cd "a-z0-9.-")
         USERNAME=$(printf "%s" "$PARAM2" | tr -cd "a-zA-Z0-9_-")
+        validate_domain "$DOMAIN" || exit 1
+        [ -n "$USERNAME" ] || exit 1
         a2dissite "${DOMAIN}.conf" >/dev/null 2>&1 || true
         a2dissite "${DOMAIN}-ssl.conf" >/dev/null 2>&1 || true
         rm -f "/etc/apache2/sites-available/${DOMAIN}.conf" "/etc/apache2/sites-available/${DOMAIN}-ssl.conf"
         rm -rf "${SSL_DIR}/${DOMAIN}"
         rm -rf "/var/www/users/${USERNAME}/${DOMAIN}"
-        sed -i "/ ${DOMAIN}/d" /etc/hosts
+        awk -v d="$DOMAIN" '!( $1 == "127.0.0.1" && ($2 == d || $3 == d) )' /etc/hosts > /etc/hosts.volhost.tmp && mv /etc/hosts.volhost.tmp /etc/hosts
         systemctl reload apache2
         ;;
 
     issue-ssl)
         DOMAIN=$(printf "%s" "$PARAM1" | tr -cd "a-z0-9.-")
         FORCE_HTTPS=$(printf "%s" "$PARAM2" | tr -cd "01")
+        validate_domain "$DOMAIN" || exit 1
         [ -z "$FORCE_HTTPS" ] && FORCE_HTTPS="0"
         DOC_ROOT=$(resolve_docroot "$DOMAIN")
         [ -z "$DOC_ROOT" ] && exit 1
@@ -235,7 +269,6 @@ EXT
     CustomLog \${APACHE_LOG_DIR}/${DOMAIN}_ssl_access.log combined
 </VirtualHost>
 SYSSSL
-            chown -R www-data:www-data /var/www/users && find /var/www/users -type d -exec chmod 2775 {} + 2>/dev/null || true && setfacl -R -m u:www-data:rwX,g:www-data:rwX /var/www/users 2>/dev/null || true && setfacl -R -d -m u:www-data:rwX,g:www-data:rwX /var/www/users 2>/dev/null || true
         a2ensite "${DOMAIN}-ssl.conf" >/dev/null 2>&1 || true
         else
             write_site_vhost "$DOMAIN" "$DOC_ROOT" "$FORCE_HTTPS"
@@ -247,6 +280,7 @@ SYSSSL
     toggle-ssl-redirect)
         DOMAIN=$(printf "%s" "$PARAM1" | tr -cd "a-z0-9.-")
         FORCE_HTTPS=$(printf "%s" "$PARAM2" | tr -cd "01")
+        validate_domain "$DOMAIN" || exit 1
         [ -z "$FORCE_HTTPS" ] && FORCE_HTTPS="0"
         DOC_ROOT=$(resolve_docroot "$DOMAIN")
         [ -z "$DOC_ROOT" ] && exit 1
@@ -258,6 +292,7 @@ SYSSSL
 
     remove-ssl)
         DOMAIN=$(printf "%s" "$PARAM1" | tr -cd "a-z0-9.-")
+        validate_domain "$DOMAIN" || exit 1
         DOC_ROOT=$(resolve_docroot "$DOMAIN")
         a2dissite "${DOMAIN}-ssl.conf" >/dev/null 2>&1 || true
         rm -f "/etc/apache2/sites-available/${DOMAIN}-ssl.conf"
@@ -271,7 +306,8 @@ SYSSSL
     create-db)
         DB_NAME=$(printf '%s' "$PARAM1" | tr -cd 'a-zA-Z0-9_')
         DB_USER=$(printf '%s' "$PARAM2" | tr -cd 'a-zA-Z0-9_')
-        DB_PASS_ESC=$(printf '%s' "$PARAM3" | sed "s/'/''/g")
+        [ -n "$DB_NAME" ] && [ -n "$DB_USER" ] || exit 1
+        DB_PASS_ESC=$(printf '%s' "$PARAM3" | sed -e 's/\\/\\\\/g' -e "s/'/''/g")
         if mariadb -e "SELECT 1;" >/dev/null 2>&1; then
             MYSQL_CMD="mariadb"
         elif [ -f /etc/mysql/debian.cnf ] && mariadb --defaults-file=/etc/mysql/debian.cnf -e "SELECT 1;" >/dev/null 2>&1; then
@@ -291,7 +327,8 @@ SYSSSL
 
     update-db-pass)
         DB_USER=$(printf '%s' "$PARAM1" | tr -cd 'a-zA-Z0-9_')
-        DB_PASS_ESC=$(printf '%s' "$PARAM2" | sed "s/'/''/g")
+        [ -n "$DB_USER" ] || exit 1
+        DB_PASS_ESC=$(printf '%s' "$PARAM2" | sed -e 's/\\/\\\\/g' -e "s/'/''/g")
         if mariadb -e "SELECT 1;" >/dev/null 2>&1; then
             MYSQL_CMD="mariadb"
         elif [ -f /etc/mysql/debian.cnf ] && mariadb --defaults-file=/etc/mysql/debian.cnf -e "SELECT 1;" >/dev/null 2>&1; then
@@ -309,6 +346,7 @@ SYSSSL
     delete-db)
         DB_NAME=$(printf '%s' "$PARAM1" | tr -cd 'a-zA-Z0-9_')
         DB_USER=$(printf '%s' "$PARAM2" | tr -cd 'a-zA-Z0-9_')
+        [ -n "$DB_NAME" ] || exit 1
         if mariadb -e "SELECT 1;" >/dev/null 2>&1; then
             MYSQL_CMD="mariadb"
         elif [ -f /etc/mysql/debian.cnf ] && mariadb --defaults-file=/etc/mysql/debian.cnf -e "SELECT 1;" >/dev/null 2>&1; then
@@ -317,21 +355,20 @@ SYSSSL
             MYSQL_CMD="mariadb -u root -proot"
         fi
         $MYSQL_CMD -e "DROP DATABASE IF EXISTS \`${DB_NAME}\`;"
-        $MYSQL_CMD -e "DROP USER IF EXISTS '${DB_USER}'@'localhost';"
-        $MYSQL_CMD -e "DROP USER IF EXISTS '${DB_USER}'@'127.0.0.1';"
+        if [ -n "$DB_USER" ]; then
+            $MYSQL_CMD -e "DROP USER IF EXISTS '${DB_USER}'@'localhost';"
+            $MYSQL_CMD -e "DROP USER IF EXISTS '${DB_USER}'@'127.0.0.1';"
+        fi
         $MYSQL_CMD -e "FLUSH PRIVILEGES;"
         ;;
 
     sync-mail)
-        awk -F: '/@/ {print $1}' /etc/dovecot/users 2>/dev/null | awk -F@ '{print $2}' | sort -u > /etc/postfix/vhosts 2>/dev/null || true
-        awk -F: '/@/ {split($1,a,"@"); print $1" "a[2]"/"a[1]"/Maildir/"}' /etc/dovecot/users 2>/dev/null > /etc/postfix/vmaps 2>/dev/null || true
-        postmap /etc/postfix/vmaps 2>/dev/null || true
-        chown -R vmail:vmail /var/mail/vhosts 2>/dev/null || true
-        systemctl reload postfix 2>/dev/null || true
         mkdir -p /var/mail/vhosts /etc/postfix /etc/dovecot
         sqlite3 -separator ' ' /var/lib/volhostlocal/volhostlocal.db "SELECT substr(email_address, instr(email_address, '@') + 1), 'OK' FROM mailboxes GROUP BY 1;" > /etc/postfix/vhosts 2>/dev/null || true
         sqlite3 /var/lib/volhostlocal/volhostlocal.db "SELECT email_address || ' ' || substr(email_address, instr(email_address, '@') + 1) || '/' || substr(email_address, 1, instr(email_address, '@') - 1) || '/Maildir/' FROM mailboxes;" > /etc/postfix/vmaps 2>/dev/null || true
-        sqlite3 /var/lib/volhostlocal/volhostlocal.db "SELECT email_address || ':{SHA512-CRYPT}' || password_hash || ':5000:5000::/var/mail/vhosts/' || substr(email_address, instr(email_address, '@') + 1) || '/' || substr(email_address, 1, instr(email_address, '@') - 1) || '::' FROM mailboxes;" > /etc/dovecot/users 2>/dev/null || true; chmod 640 /etc/dovecot/users 2>/dev/null || true; chown root:dovecot /etc/dovecot/users 2>/dev/null || true
+        sqlite3 /var/lib/volhostlocal/volhostlocal.db "SELECT email_address || ':{SHA512-CRYPT}' || password_hash || ':5000:5000::/var/mail/vhosts/' || substr(email_address, instr(email_address, '@') + 1) || '/' || substr(email_address, 1, instr(email_address, '@') - 1) || '::' FROM mailboxes;" > /etc/dovecot/users 2>/dev/null || true
+        chmod 640 /etc/dovecot/users 2>/dev/null || true
+        chown root:dovecot /etc/dovecot/users 2>/dev/null || true
 
         if command -v postmap >/dev/null 2>&1; then
             postmap /etc/postfix/vhosts 2>/dev/null || true
@@ -449,24 +486,27 @@ INNERPY
         mkdir -p /var/lib/volhostlocal/updates
         echo "running" > /var/lib/volhostlocal/updates/job.state
         chown -R www-data:www-data /var/lib/volhostlocal/updates 2>/dev/null || true
-        nohup bash -c "
-            {
-                echo '=== VolHostLocal Panel Sürüm Denetimi ('\$(date '+%Y-%m-%d %H:%M:%S')') ==='
-                LATEST_URL=\$(curl -fsSL https://api.github.com/repos/teknologvolkanozdemir/vol-host-local/releases/latest | grep -oE 'https://[^"]+volhostlocal_[^"]+\.deb' | head -n 1)
-                if [ -n "\$LATEST_URL" ]; then
-                    echo "İndiriliyor: \$LATEST_URL"
-                    wget -q -O /tmp/volhostlocal_latest.deb "\$LATEST_URL"
-                    DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/volhostlocal_latest.deb
-                    rm -f /tmp/volhostlocal_latest.deb
-                    /usr/share/volhostlocal/scripts/setup-services.sh
-                else
-                    echo 'Yeni bir paket sürümü bulunamadı veya GitHub erişimi sağlanamadı.'
-                fi
-                echo '=== Panel Güncelleme İşlemi Tamamlandı ('\$(date '+%Y-%m-%d %H:%M:%S')') ==='
-            } > /var/lib/volhostlocal/updates/last_run.log 2>&1
-            echo 'idle' > /var/lib/volhostlocal/updates/job.state
-            chown -R www-data:www-data /var/lib/volhostlocal/updates 2>/dev/null || true
-        " >/dev/null 2>&1 &
+        nohup bash -s << 'UPDPANEL' >/dev/null 2>&1 &
+{
+    echo "=== VolHostLocal Panel Sürüm Denetimi ($(date '+%Y-%m-%d %H:%M:%S')) ==="
+    LATEST_URL=$(curl -fsSL https://api.github.com/repos/teknologvolkanozdemir/vol-host-local/releases/latest | grep -oE 'https://[^"]+volhostlocal_[^"]+\.deb' | head -n 1 || true)
+    if [ -n "$LATEST_URL" ]; then
+        echo "İndiriliyor: $LATEST_URL"
+        if wget -q -O /tmp/volhostlocal_latest.deb "$LATEST_URL"; then
+            DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/volhostlocal_latest.deb
+            rm -f /tmp/volhostlocal_latest.deb
+            /usr/share/volhostlocal/scripts/setup-services.sh
+        else
+            echo "Paket indirilemedi: $LATEST_URL"
+        fi
+    else
+        echo "Yeni bir paket sürümü bulunamadı veya GitHub erişimi sağlanamadı."
+    fi
+    echo "=== Panel Güncelleme İşlemi Tamamlandı ($(date '+%Y-%m-%d %H:%M:%S')) ==="
+} > /var/lib/volhostlocal/updates/last_run.log 2>&1
+echo "idle" > /var/lib/volhostlocal/updates/job.state
+chown -R www-data:www-data /var/lib/volhostlocal/updates 2>/dev/null || true
+UPDPANEL
         ;;
 
     set-auto-update)
